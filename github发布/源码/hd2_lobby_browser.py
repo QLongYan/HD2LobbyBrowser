@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""HD2 大厅搜索器 V30
+"""HD2 大厅搜索器 V31
 
 游戏外进程用 Steam 的公共大厅列表（ISteamMatchmaking）列出《绝地潜兵2》的公开房间，
 点「加入」通过 steam://joinlobby 让正在运行的游戏进房。
@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 30
+VERSION = 31
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -167,6 +167,109 @@ try:
 except Exception:
     MISSION_HASH_EN = {}
 
+# 用户自建任务名：游戏更新新增任务后，界面上点「未识别任务」直接命名。
+# 存在 exe 同目录，升级包不会覆盖（见 PKG_DENY）。
+MISSION_CUSTOM_FILE = "mission_names_custom.json"
+
+
+def mission_custom_path():
+    return os.path.join(HERE, MISSION_CUSTOM_FILE)
+
+
+def mission_custom_load():
+    """把用户自建表合并进内置表；返回条数。文件不存在/损坏都当空表。"""
+    try:
+        with open(mission_custom_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return 0
+    if not isinstance(data, dict):
+        return 0
+    n = 0
+    for key, target in (("zh", MISSION_HASH), ("en", MISSION_HASH_EN)):
+        table = data.get(key)
+        if not isinstance(table, dict):
+            continue
+        for h, name in table.items():
+            h = str(h).lower()
+            if len(h) == 8 and isinstance(name, str) and name.strip():
+                target[h] = name.strip()
+                n += 1
+    return n
+
+
+def mission_custom_save(hash_hex, zh_name, en_name=""):
+    """写入一条 任务哈希 -> 名称，原子替换；同时更新内存表。"""
+    hash_hex = str(hash_hex or "").lower()
+    zh_name = str(zh_name or "").strip()[:40]
+    en_name = str(en_name or "").strip()[:60]
+    if len(hash_hex) != 8 or any(c not in "0123456789abcdef" for c in hash_hex):
+        return False
+    if not zh_name:
+        return False
+    path = mission_custom_path()
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    zh = data.get("zh") if isinstance(data.get("zh"), dict) else {}
+    en = data.get("en") if isinstance(data.get("en"), dict) else {}
+    zh[hash_hex] = zh_name
+    if en_name:
+        en[hash_hex] = en_name
+    data["zh"], data["en"] = zh, en
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        os.replace(tmp, path)
+    except Exception:
+        return False
+    MISSION_HASH[hash_hex] = zh_name
+    if en_name:
+        MISSION_HASH_EN[hash_hex] = en_name
+    return True
+
+
+mission_custom_load()
+
+# 主目标 -> 任务名（930 房实测里唯一对应、且出现 >=3 次的才收）。
+# 用途：游戏更新后同一任务换了环境/目标组合 → mission_hash 变新，但主目标不变，
+# 这时用主目标把名字接上，避免整批显示「未识别」。
+OBJ_NAME_FALLBACK = {
+    "0291dd0a": ("启用石油开采", "Enable Oil Extraction"),
+    "0794a7c5": ("核平育巢", "Nuke Nursery"),
+    "1ffd39ea": ("潜入光能者巢穴", "Infiltrate Illuminate Lair"),
+    "47d16d95": ("传播民主", "Spread Democracy"),
+    "4c10b12e": ("终止非法广播", "Terminate Illegal Broadcast"),
+    "4c3c2dc1": ("摧毁传送门", "Destroy Warp Gateways"),
+    "53a9a016": ("歼灭机器人部队", "Eradicate Automaton Forces"),
+    "64714d87": ("占领工业综合体", "Seize Industrial Complex"),
+    "6c55ba02": ("消灭巨型者", "Eliminate Automaton Hulks"),
+    "6e1bdc64": ("破坏空军基地", "Sabotage Air Base"),
+    "7997522c": ("取回侦察机情报", "Retrieve Recon Craft Intel"),
+    "89d44533": ("进行地质勘探", "Conduct Geological Survey"),
+    "92944663": ("闪电战：摧毁光能者跃迁舰", "Blitz: Destroy Illuminate Warp Ships"),
+    "9c3c8ba7": ("歼灭终结族虫群", "Eradicate Terminid Swarm"),
+    "a0157c21": ("提取711元素", "Extract E-711"),
+    "a79c3dcf": ("摧毁指挥地堡", "Destroy Command Bunkers"),
+    "b469db1c": ("发射洲际弹道导弹", "Launch ICBM"),
+    "c458cd4c": ("取回宝贵数据", "Retrieve Valuable Data"),
+    "ca82b4ab": ("净化孵化巢", "Purge Hatcheries"),
+    "cb37de71": ("搜寻并摧毁", "Search and Destroy"),
+    "cd25868f": ("进行移动式 E-711 提取", "Conduct Mobile E-711 Extraction"),
+    "ce493e55": ("击落主宰舰", "Take Down Overship"),
+    "cf958efa": ("潜入光能者巢穴", "Infiltrate Illuminate Lair"),
+    "d333e28d": ("破坏补给基地", "Sabotage Supply Bases"),
+    "e4d3d6fa": ("搜寻并摧毁", "Search and Destroy"),
+    "e54877fa": ("撤离高价值资产", "Evacuate High-Value Assets"),
+    "fdab51c3": ("上传逃生舱数据", "Upload Escape Pod Data"),
+    "ff976e5a": ("破坏有机等离子合成", "Sabotage Orgo-Plasma Synthesis"),
+}
+
 # 地图类型（场景）：mission_hash -> 唯一类型 1–5；部分任务有多种可能，单独存列表。
 # 数据来自 Lobby-Browser 0.8.14 的游戏内任务表（野外/殖民地/城市/虫窝世界/巨型工厂）。
 ENV_LABELS = {1: ("野外", "Wilderness"), 2: ("殖民地", "Colony"), 3: ("城市", "City"),
@@ -224,6 +327,26 @@ KIND_STEAM = "f8c9037f96047f7a"   # 跨平台关闭（Steam 直连），此时�
 PACKET_FACTION = (20, 22)   # 包里字符下标（半开区间）：阵营 2/3/4
 PACKET_DIFF = (22, 24)      # 难度 1–10
 PACKET_HASH = (52, 60)      # mission_hash，8 位十六进制
+
+
+def primary_objective(packet):
+    """任务包里的第一个目标哈希（4 字节 8 位十六进制）。取不到返回 ""。
+
+    第 63–64 位是目标个数，目标从第 65 位起每个 8 个十六进制字符；
+    第一个目标就是这局任务的主目标，跨房间稳定（930 房实测）。
+    """
+    if not packet or len(packet) < 72 or not packet.startswith("f3"):
+        return ""
+    try:
+        n = int(packet[62:64], 16)
+    except ValueError:
+        return ""
+    if not 1 <= n <= 24 or len(packet) < 64 + n * 8:
+        return ""
+    obj = packet[64:72].lower()
+    if len(obj) != 8 or any(c not in "0123456789abcdef" for c in obj):
+        return ""
+    return obj
 
 
 def parse_packet(packet):
@@ -329,7 +452,16 @@ I18N = {
         "m_foot": "只列出当前结果里出现过的任务；筛选在本地完成，不影响难度。",
         "mis_hash_tip": "任务哈希 {h}",
         "mis_unknown": "未识别任务",
-        "mis_unknown_tip": "任务哈希 {h} 不在本地名称表里（游戏新增任务），等版本更新即可",
+        "mis_derived": "按主目标推断",
+        "mis_unknown_tip": "任务哈希 {h} 不在本地名称表里（游戏新增任务），点一下即可命名",
+        "nm_title": "给这个任务起个名字",
+        "nm_tip": "哈希 {h} 不在内置表里。填好名字后保存在本地（mission_names_custom.json），以后一直有效，升级也不会丢。",
+        "nm_zh": "中文名",
+        "nm_en": "英文名（可空）",
+        "nm_save": "保存",
+        "nm_cancel": "取消",
+        "nm_bad": "中文名不能为空",
+        "nm_ok": "已保存",
         "diff_guess_tip": "无任务数据包，难度取自大厅键 17",
         "pv_public": "公开", "pv_friend": "好友", "pv_private": "私密", "pv_unknown": "—",
         "th_planet": "星球", "th_front": "战线", "th_diff": "难度",
@@ -434,7 +566,16 @@ I18N = {
         "m_foot": "Lists only missions found in the current results; filtering is local and does not change difficulty.",
         "mis_hash_tip": "Mission hash {h}",
         "mis_unknown": "Unknown mission",
-        "mis_unknown_tip": "Mission hash {h} is not in the local name table (new mission), update the app",
+        "mis_derived": "inferred from primary objective",
+        "mis_unknown_tip": "Mission hash {h} is not in the local name table (new mission), click to name it",
+        "nm_title": "Name this mission",
+        "nm_tip": "Hash {h} is not in the built-in table. The name is saved locally (mission_names_custom.json) and kept across updates.",
+        "nm_zh": "Chinese name",
+        "nm_en": "English name (optional)",
+        "nm_save": "Save",
+        "nm_cancel": "Cancel",
+        "nm_bad": "Chinese name is required",
+        "nm_ok": "Saved",
         "diff_guess_tip": "No mission packet — difficulty taken from lobby key 17",
         "pv_public": "Public", "pv_friend": "Friends", "pv_private": "Private", "pv_unknown": "—",
         "th_planet": "Planet", "th_front": "Front", "th_diff": "Difficulty",
@@ -1133,6 +1274,13 @@ class SteamLobbies:
         diff17 = int(d) if d.isdigit() and 1 <= int(d) <= 10 else 0
         diff = p_diff or diff17
         mname = MISSION_HASH.get(mhash, "") if mhash else ""
+        mname_en = MISSION_HASH_EN.get(mhash, "")
+        mname_derived = False
+        if mhash and not mname:
+            # 表里没有：用主目标推断（新环境/新目标组合会让 mission_hash 变新，主目标不变）
+            hit = OBJ_NAME_FALLBACK.get(primary_objective(packet))
+            if hit:
+                mname, mname_en, mname_derived = hit[0], hit[1], True
         # 地图类型：唯一值给一个；多可能给全部，显示「A/B」，筛选按"包含任一所选"算
         map_kind = ENV_EXACT.get(mhash, 0) if mhash else 0
         map_alts = [k for k in (ENV_OPTIONS.get(mhash) or []) if k] if (mhash and not map_kind) else []
@@ -1181,7 +1329,8 @@ class SteamLobbies:
             "level": self._data(lid, b"13"),
             "mission_hash": mhash,
             "mission_name": mname,
-            "mission_name_en": MISSION_HASH_EN.get(mhash, ""),
+            "mission_name_en": mname_en,
+            "mission_derived": mname_derived,
             "map_kind": map_kind,
             "map_alts": map_alts,
             "map_types": map_types,
@@ -1603,6 +1752,13 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 .mtext a{color:#7fc4ff;margin-left:4px}
 .mnote{font-size:13px;line-height:1.9;color:#9fb0c4;margin:-4px 0 12px;display:none}
 .mfoot{display:flex;justify-content:flex-end;gap:8px}
+.ntitle{font-size:16px;font-weight:700;color:#f2f6fb;margin:0 0 8px}
+.nlab{display:block;margin:10px 0 0}
+.nlab>span{display:block;font-size:12px;color:#9fb0c4;margin-bottom:5px}
+.nlab input{width:100%;box-sizing:border-box;background:#1d2530;border:1px solid #4a5a70;border-radius:7px;
+  color:#f2f6fb;font-size:14px;padding:8px 10px;outline:none}
+.nlab input:focus{border-color:#7db4ea}
+.misb.click{cursor:pointer;border-bottom:1px dotted #8b97a8}
 .eddd{position:relative}
 .epanel{position:absolute;top:calc(100% + 6px);right:0;z-index:42;display:none;
   width:240px;max-height:min(70vh,620px);overflow:auto;background:#232c39;border:1px solid #4a5a70;
@@ -1734,6 +1890,20 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div class="modal" id="nmodal">
+  <div class="mbox">
+    <div class="ntitle" id="ntitle">给这个任务起个名字</div>
+    <p class="mnote" id="ntip" style="display:block"></p>
+    <label class="nlab"><span id="nlab_zh">中文名</span>
+      <input id="nin_zh" maxlength="40" autocomplete="off"></label>
+    <label class="nlab"><span id="nlab_en">英文名（可空）</span>
+      <input id="nin_en" maxlength="60" autocomplete="off"></label>
+    <div class="mfoot" style="margin-top:16px">
+      <button id="ncancel">取消</button>
+      <button class="primary" id="nsave">保存</button>
+    </div>
+  </div>
+</div>
 <script>
 const $=s=>document.querySelector(s);
 const REGION_RANK={AS:1,OC:2,ME:3,EU:4,NA:5,SA:6,AF:7};
@@ -1849,6 +2019,39 @@ $('#mrestart').onclick=async()=>{
   try{ await fetch('/api/restart'); }catch(e){}
 };
 $('#umodal').addEventListener('click',e=>{ if(e.target===$('#umodal')) $('#umodal').classList.remove('open'); });
+let nameHash='';
+function openNameModal(h){
+  nameHash=(h||'').toLowerCase();
+  $('#ntitle').textContent=T('nm_title');
+  $('#ntip').textContent=T('nm_tip').replace('{h}',nameHash);
+  $('#nlab_zh').textContent=T('nm_zh');
+  $('#nlab_en').textContent=T('nm_en');
+  $('#nin_zh').value=''; $('#nin_en').value='';
+  $('#nsave').textContent=T('nm_save');
+  $('#ncancel').textContent=T('nm_cancel');
+  $('#nmodal').classList.add('open');
+  setTimeout(()=>{ try{ $('#nin_zh').focus(); }catch(e){} },60);
+}
+$('#ncancel').onclick=()=>$('#nmodal').classList.remove('open');
+$('#nmodal').addEventListener('click',e=>{ if(e.target===$('#nmodal')) $('#nmodal').classList.remove('open'); });
+$('#nsave').onclick=async()=>{
+  const zh=$('#nin_zh').value.trim(), en=$('#nin_en').value.trim();
+  if(!zh){ alert(T('nm_bad')); return; }
+  try{
+    const r=await (await fetch('/api/mission_name',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({hash:nameHash,zh:zh,en:en})})).json();
+    if(!r.ok){ alert('保存失败'); return; }
+    rooms.forEach(x=>{ if((x.mission_hash||'').toLowerCase()===nameHash){
+      x.mission_name=r.zh; x.mission_name_en=r.en||r.zh; } });
+    $('#nmodal').classList.remove('open');
+    render();
+  }catch(e){ alert('保存失败'); }
+};
+document.addEventListener('click',e=>{
+  const el=e.target.closest?e.target.closest('[data-h]'):null;
+  if(el){ openNameModal(el.getAttribute('data-h')); }
+});
 function showUpdateReady(){
   $('#mtext').textContent=T('upd_ready');
   const n=$('#mnote'); n.textContent=T('upd_note'); n.style.display='block';
@@ -2383,12 +2586,14 @@ function missionLabel(zh){
 }
 function misCell(r){
   const h = r.mission_hash || '';
-  const name = (LANG==='en' && r.mission_name_en) ? r.mission_name_en : r.mission_name;
+  let name = (LANG==='en' && r.mission_name_en) ? r.mission_name_en : r.mission_name;
   if(name){
-    const tip = h ? T('mis_hash_tip').replace('{h}', h) : '';
-    return '<span class="misb" title="'+tip+'">'+name+'</span>';
+    name = String(name).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    let tip = h ? T('mis_hash_tip').replace('{h}', h) : '';
+    if(r.mission_derived) tip = (tip ? tip + ' · ' : '') + T('mis_derived');
+    return '<span class="misb'+(r.mission_derived?' guess':'')+'" title="'+tip+'">'+name+'</span>';
   }
-  if(h) return '<span class="misb none" title="'+T('mis_unknown_tip').replace('{h}',h)+'">'+T('mis_unknown')+'</span>';
+  if(h) return '<span class="misb none click" data-h="'+h+'" title="'+T('mis_unknown_tip').replace('{h}',h)+'">'+T('mis_unknown')+'</span>';
   return '<span class="misb none">—</span>';
 }
 function render(){
@@ -2603,6 +2808,24 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 ok = False
             return self._send(200, json.dumps({"ok": ok}, ensure_ascii=False))
+        if u.path == "/api/mission_name":
+            # 给未识别的任务哈希起名；写 mission_names_custom.json，升级不覆盖
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                if not isinstance(data, dict):
+                    raise ValueError("bad body")
+                h = str(data.get("hash") or "").lower()
+                zh = data.get("zh") or ""
+                en = data.get("en") or ""
+                ok = mission_custom_save(h, zh, en)
+                return self._send(200, json.dumps(
+                    {"ok": ok, "hash": h,
+                     "zh": MISSION_HASH.get(h, "") if ok else "",
+                     "en": MISSION_HASH_EN.get(h, "") if ok else ""},
+                    ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
         return self._send(404, json.dumps({"ok": False, "error": "not found"}))
 
     def do_GET(self):
@@ -2779,7 +3002,7 @@ def direct_update_url():
 PKG_EXT = (".exe", ".json", ".txt", ".md")
 # 这些是用户自己的东西，更新包一律不覆盖
 PKG_DENY = {"preset.json", "update_url.txt", "hotkey.log",
-            "startup_error.log", "join_fail.log"}
+            "startup_error.log", "join_fail.log", "mission_names_custom.json"}
 
 
 def pe_ok(blob):

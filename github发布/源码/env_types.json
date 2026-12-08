@@ -9,8 +9,8 @@
    "Colony"
   ],
   "3": [
-   "城市",
-   "City"
+   "特大城市",
+   "Megacity"
   ],
   "4": [
    "虫窝世界",
@@ -260,5 +260,5 @@
    2
   ]
  },
- "source": "Lobby-Browser-v0.8.14 LobbyMissionEnvironments / LobbyMissionEnvironmentOptions"
+ "source": "Lobby-Browser-v0.8.14 LobbyMissionEnvironments / LobbyMissionEnvironmentOptions；2026-12-08 类型 3 按 7.2.0 补丁中文名改为「特大城市」"
 }

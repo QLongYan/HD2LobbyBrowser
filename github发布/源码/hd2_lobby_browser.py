@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""HD2 大厅搜索器 V31
+"""HD2 大厅搜索器 V32
 
 游戏外进程用 Steam 的公共大厅列表（ISteamMatchmaking）列出《绝地潜兵2》的公开房间，
 点「加入」通过 steam://joinlobby 让正在运行的游戏进房。
@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 31
+VERSION = 32
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -382,6 +382,7 @@ I18N = {
         "state_joined": "已进入房间",
         "mine": "你在房间 ",
         "no_mine": "游戏不在房间",
+        "mine_clear": "点击取消高亮",
         "planet": "全部星球",
         "diff": "全部难度",
         "diff0": "未选任务",
@@ -397,6 +398,35 @@ I18N = {
         "upgrading_mb": "正在下载 {a} / {b} MB…",
         "slow_note": "下载已经 5 分钟没有进展了。可以继续等，也可以点上面的链接手动下载；弹窗不影响后台。",
         "dl_title": "正在下载更新包",
+        "dl_links_tip": "下载慢或更新失败，可到这些地方手动下载：",
+        "dl_link_bili": "B站个人主页",
+        "dl_link_a": "A网下载链接",
+        "dl_link_gh": "GitHub 下载",
+        "dl_done_title": "更新包已下载并替换完成",
+        "dl_done_note": "点「重启」完成更新。如果重启时弹出 python311.dll 找不到：关掉那个窗口，再手动打开一次即可，更新已经生效。",
+        "dl_fail_title": "更新失败",
+        "dl_fail_note": "可以点「重试」再来一次，或从上面的链接手动下载覆盖。",
+        "dl_close": "关闭",
+        "dl_retry": "重试",
+        "share_btn": "分享",
+        "attach_game": "依附游戏自动启动",
+        "attach_title": "依附游戏自动启动",
+        "attach_how": "在 Steam 里右键《绝地潜兵2》→ 属性 → 通用 → 启动选项，粘贴下面这一行（Steam 正在运行时代码无法自动写入，需先退出 Steam 再勾选，或直接手动粘贴）：",
+        "attach_note": "之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。",
+        "launching": "正在启动…",
+        "launch_running": "游戏已启动",
+        "launch_ok": "游戏已拉起，正在重新连接 Steam…",
+        "launch_fail": "启动游戏失败",
+        "launch_confirm": "启动游戏会先关闭搜索器（Steam 会把搜索器当成游戏本体，不关就拉不起游戏），"
+                          "游戏起来后搜索器会自动重新打开。继续？",
+        "launch_bye": "正在启动游戏，搜索器会自动重新打开…",
+        "share_title": "分享链接以及 bug 反馈",
+        "share_bili": "B站视频",
+        "share_gh": "GitHub 下载链接",
+        "share_copy": "复制链接",
+        "share_copied": "已复制",
+        "share_nomore": "不再提醒",
+        "share_bug": "遇到 bug 或有建议，欢迎到 B站 留言。",
         "restarting": "正在重启…",
         "upd_ready": "更新包已下载并替换完成。点「重启」完成更新。",
         "upd_note": "如果重启时弹出 python311.dll 找不到：关闭那个窗口，再手动打开一次即可，更新已经生效。",
@@ -496,6 +526,7 @@ I18N = {
         "state_joined": "Joined lobby",
         "mine": "You are in ",
         "no_mine": "Not in a lobby",
+        "mine_clear": "Click to clear",
         "planet": "All planets",
         "diff": "All difficulties",
         "diff0": "No mission",
@@ -511,6 +542,35 @@ I18N = {
         "upgrading_mb": "Downloading {a} / {b} MB…",
         "slow_note": "No progress for 5 minutes. You can keep waiting, or download manually with the links above — the download continues in the background.",
         "dl_title": "Downloading update",
+        "dl_links_tip": "Slow or failed? Download manually from:",
+        "dl_link_bili": "Bilibili",
+        "dl_link_a": "AyakaMods",
+        "dl_link_gh": "GitHub",
+        "dl_done_title": "Update downloaded and applied",
+        "dl_done_note": "Click Restart to finish. If a python311.dll error appears, close it and open the app again — the update is already applied.",
+        "dl_fail_title": "Update failed",
+        "dl_fail_note": "Click Retry, or download manually from the links above.",
+        "dl_close": "Close",
+        "dl_retry": "Retry",
+        "share_btn": "Share",
+        "attach_game": "Auto-start with game",
+        "attach_title": "Auto-start with game",
+        "attach_how": "In Steam: right-click Helldivers 2 → Properties → General → Launch Options, then paste the line below (cannot be written automatically while Steam is running — quit Steam first, or paste it manually):",
+        "attach_note": "From then on the browser opens automatically whenever the game starts from Steam. Delete the line to undo.",
+        "launching": "Launching…",
+        "launch_running": "Game is running",
+        "launch_ok": "Game launched, reconnecting to Steam…",
+        "launch_fail": "Failed to launch the game",
+        "launch_confirm": "Launching the game closes the browser first (Steam treats it as the game itself), "
+                          "and reopens it once the game is up. Continue?",
+        "launch_bye": "Launching the game, the browser will reopen automatically…",
+        "share_title": "Share links & bug reports",
+        "share_bili": "Bilibili video",
+        "share_gh": "GitHub download",
+        "share_copy": "Copy link",
+        "share_copied": "Copied",
+        "share_nomore": "Don't remind again",
+        "share_bug": "Found a bug or have a suggestion? Leave a comment on Bilibili.",
         "restarting": "Restarting…",
         "upd_ready": "The update has been downloaded and applied. Click Restart to finish.",
         "upd_note": "If a python311.dll error appears, close it and open the app again — the update is already applied.",
@@ -1367,6 +1427,19 @@ class SteamLobbies:
                 pass
             self.ok = False
 
+    def restart(self):
+        """放开 AppID 后重新初始化（拉起游戏之后用）。"""
+        try:
+            self.shutdown()
+        except Exception:
+            pass
+        time.sleep(0.4)
+        try:
+            self.__init__()
+        except Exception as exc:
+            self.ok = False
+            self.err = "重新连接 Steam 失败：%s" % exc
+
 
 class PlatformIndex:
     """查房主的平台：Steam / PS / Xbox。
@@ -1603,6 +1676,8 @@ select,button{background:#2a3442;color:#eef3f9;border:1px solid #435166;border-r
 select:hover,button:hover{border-color:#6d839f}
 button:active{background:#3a4a5e;border-color:#7591b3;color:#ffffff;transform:translateY(1px);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
+.bybtns{display:flex;gap:6px;align-items:center}
+#attach.atc{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px;font-weight:600}
 button.primary{background:#c8a13a;border-color:#c8a13a;color:#1a1a1a;font-weight:600}
 button.primary:hover{background:#d9b24b}
 button.primary:active{background:#f4dc92;border-color:#f4dc92;color:#12161c;transform:translateY(1px);
@@ -1664,6 +1739,8 @@ th:last-child,td:last-child{width:1%;text-align:right;white-space:nowrap}
 .pv-pub{background:#23402f;color:#a6e6b6}.pv-fri{background:#47401f;color:#f0dda0}
 .pv-pri{background:#5a3636;color:#ffc2b2}.pv-unk{background:#2c3746;color:#a3aebe}
 .host{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mine.clr{cursor:pointer;border-color:#8a6a1f;color:#f0d07a}
+#mine.clr:hover{border-color:#ffe27a;color:#ffe27a}
 tr.mine td{background:rgba(200,161,58,.10)}
 tr.mine td:first-child{box-shadow:inset 3px 0 #c8a13a}
 tr.mine:hover td{background:rgba(200,161,58,.16)}
@@ -1725,9 +1802,20 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 #mbtn.on{border-color:#7db4ea;background:#2f6fb5;color:#ffffff;font-weight:700}
 #mbtn .mcount:not(:empty){margin-left:6px;font-size:11px;font-weight:700;background:#0f1722;
   color:#bfe0ff;border-radius:9px;padding:0 6px}
-.byline{margin-left:auto;font-size:12px;color:#586373;letter-spacing:.6px;user-select:none;
-  padding-left:14px;white-space:nowrap}
+.bybox{margin-left:auto;padding-left:14px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.byline{font-size:12px;color:#586373;letter-spacing:.6px;user-select:none;white-space:nowrap}
 .byline b{color:#7b8b9e;font-weight:600}
+.shr{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px}
+.sbox{width:min(620px,calc(100vw - 64px))}
+.srow{display:flex;align-items:center;gap:10px;margin:12px 0 0}
+.srow .slabel{flex:none;width:104px;font-size:13px;color:#aeb9c8}
+.surl{flex:1;min-width:0;background:#1d2530;border:1px solid #3a4759;border-radius:7px;
+  color:#cfe2f5;font-size:12.5px;padding:7px 9px;font-family:Consolas,monospace;outline:none}
+.surl:focus{border-color:#7db4ea}
+.scopy{flex:none;min-width:88px;padding:6px 12px;font-size:12.5px;border-radius:7px;
+  background:#2a3442;border:1px solid #4a5a70;color:#dceafd}
+.scopy:hover{border-color:#7db4ea;background:#2f6fb5;color:#fff}
+.scopy.ok{background:#2f6fb5;border-color:#7db4ea;color:#fff}
 #prog{margin:0 18px 10px;display:none}
 .pbar{height:9px;background:#232a35;border-radius:5px;overflow:hidden;border:1px solid #2e3644}
 .pbar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c8a13a,#f0d07a);transition:width .25s}
@@ -1743,6 +1831,12 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 #dlprog .dlbar>i{display:block;height:100%;width:0;
   background:linear-gradient(90deg,#c8a13a,#ffe27a);transition:width .35s ease}
 #dlprog .dlmeta{margin-top:6px;font-size:12px;color:#9fb0c4;font-variant-numeric:tabular-nums}
+#dlprog .dllinks{font-size:12px;line-height:1.9;color:#9fb0c4;margin:0 0 9px;
+  padding:7px 9px;background:#1f2833;border:1px solid #3a4759;border-radius:7px}
+#dlprog .dllinks a{color:#7fc4ff;margin-right:12px;white-space:nowrap}
+#dlprog .dllinks a:hover{color:#b9e0ff;text-decoration:underline}
+#dlprog .dlfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:9px}
+#dlprog .dlfoot button{display:none}
 .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
   background:rgba(4,8,14,.74);z-index:90}
 .modal.open{display:flex}
@@ -1853,7 +1947,14 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <span class="tag" data-i18n="plat" style="margin-left:8px">平台</span>
     <div class="grp" id="plats"></div>
     <div class="grp" id="osgrp" style="margin-left:2px"></div>
-    <span class="byline">By <b>QLongYan</b></span>
+    <div class="bybox">
+      <span class="byline">By <b>QLongYan</b></span>
+      <div class="bybtns">
+        <button class="chip atc" id="attach" data-i18n="attach_game"
+                title="勾选后：游戏从 Steam 启动时，搜索器会自动打开">依附游戏自动启动</button>
+        <button class="shr primary" id="share" data-i18n="share_btn">分享</button>
+      </div>
+    </div>
   </div>
   <div class="row">
     <label class="chip" id="c-nosession" data-i18n="c_nosession">隐藏无会话房</label>
@@ -1869,25 +1970,20 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
   <div class="tipbar" data-i18n="tip_delay">由于 steam 端和箭头服务器之间有延迟，刷新后请等 4–5 秒再点「加入」，避免进错房间</div>
 <main><div id="list" class="empty" data-i18n="loading">正在查询…</div></main>
 <div id="dlprog">
-  <div class="dlhead"><span data-i18n="dl_title">正在下载更新包</span><span class="dlpct" id="dlpct"></span></div>
+  <div class="dlhead"><span id="dltitle" data-i18n="dl_title">正在下载更新包</span><span class="dlpct" id="dlpct"></span></div>
+  <div class="dllinks">
+    <span data-i18n="dl_links_tip">下载慢或更新失败，可到这些地方手动下载：</span><br>
+    <a href="https://space.bilibili.com/38739761?spm_id_from=333.788.0.0" target="_blank"
+       rel="noopener" data-i18n="dl_link_bili">B站个人主页</a>
+    <a href="https://github.com/QLongYan/HD2LobbyBrowser.git" target="_blank"
+       rel="noopener" data-i18n="dl_link_gh">GitHub 下载</a>
+  </div>
   <div class="dlbar"><i id="dlfill"></i></div>
   <div class="dlmeta" id="dlmeta"></div>
-</div>
-<div class="modal" id="umodal">
-  <div class="mbox">
-    <p class="mtext" id="mtext">下载失败 请到B站：<a
-      href="https://space.bilibili.com/38739761?spm_id_from=333.788.0.0" target="_blank"
-      rel="noopener">https://space.bilibili.com/38739761?spm_id_from=333.788.0.0</a><br>
-      或 A网：<a href="https://ayakamods.com/mods/hd2lobbybrowser.6133/" target="_blank"
-      rel="noopener">https://ayakamods.com/mods/hd2lobbybrowser.6133/</a>下载最新版<br>
-      或 <a href="https://github.com/QLongYan/HD2LobbyBrowser/releases" target="_blank"
-      rel="noopener">https://github.com/QLongYan/HD2LobbyBrowser/releases</a></p>
-    <p class="mnote" id="mnote"></p>
-    <div class="mfoot">
-      <button id="mlater" style="display:none" data-i18n="upd_later">稍后</button>
-      <button class="primary" id="mrestart" style="display:none" data-i18n="upd_restart">重启</button>
-      <button id="mok" data-i18n="ok_got_it">知道了</button>
-    </div>
+  <div class="dlfoot">
+    <button id="dlclose" data-i18n="dl_close">关闭</button>
+    <button id="dlretry" data-i18n="dl_retry">重试</button>
+    <button class="primary" id="dlrestart" data-i18n="upd_restart">重启</button>
   </div>
 </div>
 <div class="modal" id="nmodal">
@@ -1904,6 +2000,40 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div class="modal" id="amodal">
+  <div class="mbox sbox">
+    <div class="ntitle" data-i18n="attach_title">依附游戏自动启动</div>
+    <p class="mnote" style="display:block" data-i18n="attach_how">在 Steam 里右键《绝地潜兵2》→ 属性 → 通用 → 启动选项，粘贴下面这一行（Steam 正在运行时代码无法自动写入，需先退出 Steam 再勾选，或直接手动粘贴）：</p>
+    <div class="srow">
+      <input class="surl" id="acmd" readonly>
+      <button class="scopy" id="acopy" data-i18n="share_copy">复制链接</button>
+    </div>
+    <p class="mnote" style="display:block" data-i18n="attach_note">之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。</p>
+    <div class="mfoot"><button class="primary" id="aok" data-i18n="dl_close">关闭</button></div>
+  </div>
+</div>
+<div class="modal" id="smodal">
+  <div class="mbox sbox">
+    <div class="ntitle" data-i18n="share_title">分享链接以及 bug 反馈</div>
+    <div class="srow">
+      <span class="slabel" data-i18n="share_bili">B站视频</span>
+      <input class="surl" id="surl_bili" readonly
+             value="https://space.bilibili.com/38739761?spm_id_from=333.788.0.0">
+      <button class="scopy" data-copy="surl_bili" data-i18n="share_copy">复制链接</button>
+    </div>
+    <div class="srow">
+      <span class="slabel" data-i18n="share_gh">GitHub 下载链接</span>
+      <input class="surl" id="surl_gh" readonly
+             value="https://github.com/QLongYan/HD2LobbyBrowser.git">
+      <button class="scopy" data-copy="surl_gh" data-i18n="share_copy">复制链接</button>
+    </div>
+    <p class="mnote" id="snote" style="display:block" data-i18n="share_bug">遇到 bug 或有建议，欢迎到 B站 留言。</p>
+    <div class="mfoot">
+      <button id="snomore" style="display:none" data-i18n="share_nomore">不再提醒</button>
+      <button class="primary" id="sclose" data-i18n="dl_close">关闭</button>
+    </div>
+  </div>
+</div>
 <script>
 const $=s=>document.querySelector(s);
 const REGION_RANK={AS:1,OC:2,ME:3,EU:4,NA:5,SA:6,AF:7};
@@ -1914,7 +2044,10 @@ const VARLABELS=__VARLABELS__;
 const ENVKINDS=[1,2,3,4,5];
 let LANG=localStorage.getItem('hd2lb_lang')||__LANG__;
 const T=k=>(I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k;
-let planets=[], selfLobby='', selfRoom=null, rooms=[], warReady=false;
+let planets=[], rooms=[], warReady=false;
+// 自己在哪个房：本地记住（rich presence 有延迟，游戏也不一定写），点加入立刻生效，刷新/重启都不丢
+let selfLobby=(function(){ try{ return localStorage.getItem('hd2lb_self')||''; }catch(e){ return ''; } })();
+let selfRoom=null;
 let loadTime='';
 let sortKey='ping', sortDir=1;
 const fronts=new Set(), regions=new Set(), plats=new Set(), osSel=new Set(), missionSel=new Set(), envSel=new Set(), varSel=new Set();
@@ -2005,20 +2138,7 @@ function applyPreset(p){
     return true;
   }catch(e){ return false; }
 }
-function showUpgradeFail(slow){
-  const n=document.getElementById('mnote');
-  if(n){ n.style.display = slow ? 'block' : 'none'; n.textContent = slow ? T('slow_note') : ''; }
-  $('#mok').style.display=''; $('#mlater').style.display='none'; $('#mrestart').style.display='none';
-  $('#umodal').classList.add('open');
-}
 $('#savepreset').onclick=e=>{ e.preventDefault(); savePreset(); };
-$('#mok').onclick=()=>$('#umodal').classList.remove('open');
-$('#mlater').onclick=()=>$('#umodal').classList.remove('open');
-$('#mrestart').onclick=async()=>{
-  const b=$('#mrestart'); b.disabled=true; b.textContent=T('restarting');
-  try{ await fetch('/api/restart'); }catch(e){}
-};
-$('#umodal').addEventListener('click',e=>{ if(e.target===$('#umodal')) $('#umodal').classList.remove('open'); });
 let nameHash='';
 function openNameModal(h){
   nameHash=(h||'').toLowerCase();
@@ -2052,15 +2172,45 @@ document.addEventListener('click',e=>{
   const el=e.target.closest?e.target.closest('[data-h]'):null;
   if(el){ openNameModal(el.getAttribute('data-h')); }
 });
-function showUpdateReady(){
-  $('#mtext').textContent=T('upd_ready');
-  const n=$('#mnote'); n.textContent=T('upd_note'); n.style.display='block';
-  $('#mok').style.display='none';
-  $('#mlater').style.display=''; $('#mlater').disabled=false;
-  $('#mrestart').style.display=''; $('#mrestart').disabled=false;
-  $('#mrestart').textContent=T('upd_restart');
-  $('#umodal').classList.add('open');
+/* ---------- 分享窗口 ---------- */
+let shareReason='';                     // '' = 手动点分享；'quit' / 'close' = 关软件时自动弹
+const SHARE_OFF='hd2lb_share_off', SHARE_LAST='hd2lb_share_last';
+function ymd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function shareDue(){
+  try{ if(localStorage.getItem(SHARE_OFF)==='1') return false; }catch(e){}
+  const d=new Date();
+  if(d.getDay()!==0) return false;                 // 只在周日
+  let last='';
+  try{ last=localStorage.getItem(SHARE_LAST)||''; }catch(e){}
+  return last !== ymd(d);                          // 这个周日还没弹过
 }
+function shareMark(){ try{ localStorage.setItem(SHARE_LAST, ymd(new Date())); }catch(e){} }
+function openShare(reason){
+  shareReason = reason||'';
+  $('#snomore').style.display = shareReason ? 'inline-block' : 'none';
+  $('#smodal').classList.add('open');
+}
+function closeShare(){ $('#smodal').classList.remove('open'); }
+async function doQuit(){ try{ await fetch('/api/quit'); }catch(e){} try{ window.close(); }catch(e){} }
+$('#share').onclick=()=>openShare('');
+$('#sclose').onclick=()=>{ const r=shareReason; closeShare(); if(r) doQuit(); };
+$('#snomore').onclick=()=>{ try{ localStorage.setItem(SHARE_OFF,'1'); }catch(e){} const r=shareReason; closeShare(); if(r) doQuit(); };
+$('#smodal').addEventListener('click',e=>{
+  if(e.target===$('#smodal')){ const r=shareReason; closeShare(); if(r) doQuit(); }
+});
+document.querySelectorAll('#smodal .scopy').forEach(b=>{
+  b.onclick=()=>{
+    const el=document.getElementById(b.dataset.copy); if(!el) return;
+    const done=()=>{ const old=b.textContent; b.classList.add('ok'); b.textContent=T('share_copied');
+      setTimeout(()=>{ b.classList.remove('ok'); b.textContent=old; },1200); };
+    const fallback=()=>{ try{ el.select(); document.execCommand('copy'); }catch(e){} done(); };
+    try{
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(el.value).then(done).catch(fallback);
+      } else fallback();
+    }catch(e){ fallback(); }
+  };
+});
 let DL_LAST = -1, DL_STALL = 0, DL_WARNED = false;
 function dlShow(on){
   const e=document.getElementById('dlprog');
@@ -2076,12 +2226,48 @@ function dlPaint(p){
       .replace('{a}', (got/1048576).toFixed(1))
       .replace('{b}', total ? (total/1048576).toFixed(1) : '?');
 }
+function dlButtons(which){
+  const c=$('#dlclose'), r=$('#dlretry'), s=$('#dlrestart');
+  const show=(el,on)=>{ if(el) el.style.display = on ? 'inline-block' : 'none'; };
+  show(c, !!which);
+  show(r, which==='fail');
+  show(s, which==='done');
+}
+function dlTitle(k){ const t=$('#dltitle'); if(t) t.textContent=T(k); }
+function dlMeta(txt){ const m=$('#dlmeta'); if(m) m.textContent=txt||''; }
+function dlFail(slow){
+  dlTitle('dl_fail_title'); dlMeta(slow ? T('slow_note') : T('dl_fail_note'));
+  dlButtons('fail'); dlShow(true);
+}
+function dlDone(){
+  dlTitle('dl_done_title'); dlMeta(T('dl_done_note'));
+  const p=$('#dlpct'); if(p) p.textContent='100%';
+  const f=$('#dlfill'); if(f) f.style.width='100%';
+  dlButtons('done'); dlShow(true);
+}
+$('#dlclose').onclick=()=>{ dlShow(false); dlButtons(''); };
+$('#dlretry').onclick=()=>{ dlShow(false); dlButtons(''); $('#upgrade').click(); };
+$('#dlrestart').onclick=async()=>{
+  const b=$('#dlrestart'); b.disabled=true; b.textContent=T('restarting');
+  try{ await fetch('/api/restart'); }catch(e){}
+  // 等新进程接管；起不来时后端会写 restart_error，这里把它显示出来
+  for(let i=0;i<30;i++){
+    await new Promise(r=>setTimeout(r,1000));
+    try{
+      const v=await (await fetch('/api/version')).json();
+      if(v && v.restart_error){
+        dlTitle('dl_fail_title'); dlMeta(v.restart_error);
+        b.disabled=false; b.textContent=T('upd_restart'); dlButtons('fail'); return;
+      }
+    }catch(e){}
+  }
+};
 $('#upgrade').onclick=async()=>{
   const btn=$('#upgrade'); const label=btn.textContent;
   btn.disabled=true; btn.textContent=T('upgrading');
   DL_LAST=-1; DL_STALL=Date.now(); DL_WARNED=false;
-  dlShow(true); dlPaint({got:0, total:0});
-  // 每 1 秒刷新进度；连续 5 分钟没有任何进展才弹提示
+  dlTitle('dl_title'); dlButtons(''); dlShow(true); dlPaint({got:0, total:0});
+  // 每 1 秒刷新进度；连续 5 分钟没有任何进展才提示手动下载
   const poll=setInterval(async ()=>{
     try{
       const p=await (await fetch('/api/upgrade_progress')).json();
@@ -2090,20 +2276,16 @@ $('#upgrade').onclick=async()=>{
       if(p.got !== DL_LAST){ DL_LAST=p.got; DL_STALL=Date.now(); DL_WARNED=false; }
       else if(!DL_WARNED && Date.now()-DL_STALL > 5*60*1000){
         DL_WARNED = true;
-        showUpgradeFail(true);
+        dlFail(true);
       }
     }catch(e){}
   }, 1000);
   try{
     const d=await (await fetch('/api/upgrade')).json();
-    clearInterval(poll); dlShow(false);
-    if(d && d.ok){
-      btn.disabled=false; btn.textContent=label;
-      showUpdateReady();
-      return;
-    }
-    showUpgradeFail();
-  }catch(e){ clearInterval(poll); dlShow(false); showUpgradeFail(); }
+    clearInterval(poll);
+    if(d && d.ok){ btn.disabled=false; btn.textContent=label; dlDone(); return; }
+    dlFail(false);
+  }catch(e){ clearInterval(poll); dlFail(false); }
   btn.disabled=false; btn.textContent=label;
 };
 let missionSig='';
@@ -2479,15 +2661,34 @@ function pingCell(v){
   const c = v<80?'good':(v<160?'mid':'bad');
   return '<span class="ping '+c+'">'+v+' ms</span>';
 }
-async function selfInfo(){
+function paintMine(){
+  const el=$('#mine'); if(!el) return;
+  el.textContent = selfLobby ? (T('mine')+selfLobby.slice(-6)) : T('no_mine');
+  el.title = selfLobby ? T('mine_clear') : '';
+  el.classList.toggle('clr', !!selfLobby);
+}
+function setSelf(lobby, room){
+  selfLobby = lobby || '';
+  selfRoom = room || null;
+  try{
+    if(selfLobby) localStorage.setItem('hd2lb_self', selfLobby);
+    else localStorage.removeItem('hd2lb_self');
+  }catch(e){}
+  paintMine();
+}
+async function selfPresence(){
   try{
     const d=await (await fetch('/api/self')).json();
-    const lid=d.lobby||'';
-    if(lid!==selfLobby) selfRoom=null;
-    selfLobby=lid;
-    $('#mine').textContent = selfLobby ? (T('mine')+selfLobby.slice(-6)) : T('no_mine');
-  }catch(e){}
+    return (d && d.lobby) ? d.lobby : '';
+  }catch(e){ return ''; }
 }
+async function selfInfo(){
+  // rich presence 有值就以它为准；没有就保留本地记住的那个（别清空）
+  const lid=await selfPresence();
+  if(lid && lid!==selfLobby) setSelf(lid, rooms.find(r=>r.lobby===lid)||null);
+  else paintMine();
+}
+$('#mine').onclick=()=>{ if(selfLobby){ setSelf('', null); render(); } };
 let pollTimer=null;
 function startProgress(){
   $('#prog').style.display='block';
@@ -2683,12 +2884,13 @@ async function join(lobby,host,btn){
   btn.textContent=T('joining'); btn.disabled=true;
   const d=await (await fetch('/api/join?lobby='+lobby+'&host='+host)).json();
   if(!d.ok){ alert(d.error); btn.textContent=T('join'); btn.disabled=false; return; }
+  // 点了加入就立刻高亮并记住：rich presence 常常是空的、或者要好几秒才写
+  setSelf(lobby, rooms.find(r=>r.lobby===lobby)||null);
+  render();
   for(let i=0;i<24;i++){
     await new Promise(r=>setTimeout(r,500));
-    await selfInfo();
-    if(selfLobby===lobby){
-      const found=rooms.find(r=>r.lobby===lobby);
-      if(found) selfRoom=found;
+    const lid=await selfPresence();
+    if(lid===lobby){
       btn.textContent=T('joined'); $('#state').innerHTML='<span class="ok">'+T('state_joined')+'</span>';
       load(); return;
     }
@@ -2698,8 +2900,52 @@ async function join(lobby,host,btn){
   $('#err').innerHTML='<div class="err">'+T('err_join')+'</div>';
   load();
 }
-$('#quit').onclick=async()=>{ if(confirm(T('quit')+'?')){ try{ await fetch('/api/quit'); }catch(e){} window.close(); } };
+$('#quit').onclick=async()=>{
+  if(!confirm(T('quit')+'?')) return;
+  if(shareDue()){ shareMark(); openShare('quit'); return; }
+  doQuit();
+};
 $('#refresh').onclick=load;
+/* ---------- 依附游戏自动启动（写 Steam 启动选项） ---------- */
+async function initAttach(){
+  try{
+    const d=await (await fetch('/api/attach')).json();
+    $('#attach').classList.toggle('on', !!d.on);
+  }catch(e){}
+}
+function openAttachHelp(cmd){
+  $('#acmd').value = cmd || '';
+  $('#amodal').classList.add('open');
+}
+$('#aok').onclick=()=>$('#amodal').classList.remove('open');
+$('#amodal').addEventListener('click',e=>{ if(e.target===$('#amodal')) $('#amodal').classList.remove('open'); });
+$('#acopy').onclick=()=>{
+  const el=$('#acmd'); const b=$('#acopy');
+  const done=()=>{ const old=b.textContent; b.classList.add('ok'); b.textContent=T('share_copied');
+    setTimeout(()=>{ b.classList.remove('ok'); b.textContent=old; },1200); };
+  const fallback=()=>{ try{ el.select(); document.execCommand('copy'); }catch(e){} done(); };
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(el.value).then(done).catch(fallback);
+    else fallback();
+  }catch(e){ fallback(); }
+};
+$('#attach').onclick=async()=>{
+  const b=$('#attach');
+  const on=!b.classList.contains('on');
+  b.classList.toggle('on', on);
+  try{
+    const d=await (await fetch('/api/attach?on='+(on?1:0))).json();
+    if(!d.ok){
+      b.classList.toggle('on', !on);
+      openAttachHelp(d.cmd || '');
+      return;
+    }
+    b.classList.toggle('on', !!d.on);
+  }catch(e){
+    b.classList.toggle('on', !on);
+  }
+};
+initAttach();
 $('#pbtn').onclick=e=>{
   e.stopPropagation();
   const p=$('#ppanel');
@@ -2930,6 +3176,24 @@ class Handler(BaseHTTPRequestHandler):
             d = STEAM.self_lobby()
             d["v"] = VERSION
             return self._send(200, json.dumps(d, ensure_ascii=False))
+        if u.path == "/api/game_running":
+            return self._send(200, json.dumps({"running": game_running()}, ensure_ascii=False))
+        if u.path == "/api/attach":
+            on = q.get("on", [None])[0]
+            cmd = launch_command()
+            if on is None:
+                cur = steam_launch_get()
+                return self._send(200, json.dumps(
+                    {"on": bool(cmd) and cur == cmd, "cmd": cmd,
+                     "steam_running": steam_running()}, ensure_ascii=False))
+            if str(on) in ("1", "true", "yes", "on"):
+                ok, why = steam_launch_set(cmd)
+            else:
+                ok, why = steam_launch_set("")
+            return self._send(200, json.dumps(
+                {"ok": ok, "error": why, "cmd": cmd,
+                 "on": bool(cmd) and steam_launch_get() == cmd},
+                ensure_ascii=False))
         if u.path == "/api/preset":
             return self._send(200, json.dumps(preset_load(), ensure_ascii=False))
         if u.path == "/api/upgrade":
@@ -3127,18 +3391,190 @@ def upgrade_download():
     deadline = time.time() + 600                      # 总预算 10 分钟：慢速线路也能下完
     try:
         for url in urls:
-            if time.time() > deadline:
-                reasons.append("超时")
-                break
             # GitHub 直连给足时间（实测国内约 100 KB/s，14MB 需要 2 分多）
             budget = 420 if url.startswith("https://github.com/") else 180
-            ok, detail = _grab_package(url, timeout=budget)
-            if ok:
-                return True, detail
-            reasons.append("%s → %s" % (url.split("/")[2], detail))
+            for _attempt in (1, 2):                   # 每个地址再给一次机会（断流很常见）
+                if time.time() > deadline:
+                    reasons.append("超时")
+                    break
+                ok, detail = _grab_package(url, timeout=budget)
+                if ok:
+                    return True, detail
+                reasons.append("%s → %s" % (url.split("/")[2], detail))
+                if str(detail).startswith("下载被拒") or time.time() > deadline:
+                    break
+                time.sleep(1.0)
         return False, "；".join(reasons[-3:]) or "没有可用的下载地址"
     finally:
         UPGRADE_PROGRESS.update({"active": False, "got": 0, "total": 0, "url": ""})
+
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+BS = chr(92)
+ATTACH_FILE = "attach_game.txt"          # 旧版守护进程的开关，仅用于清理
+LAUNCH_OPT_KEY = "LaunchOptions"
+CMD_PREFIX = "cmd" + " /c start " + chr(34) + chr(34) + " "
+
+
+def _proc_names():
+    """当前所有进程名（小写 bytes）。用快照，不起子进程、不闪黑框。"""
+    names = set()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PE32(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_char * 260)]
+        k = ctypes.windll.kernel32
+        snap = k.CreateToolhelp32Snapshot(0x00000002, 0)
+        if snap and snap != -1:
+            e = PE32()
+            e.dwSize = ctypes.sizeof(PE32)
+            try:
+                ok = k.Process32First(snap, ctypes.byref(e))
+                while ok:
+                    names.add(bytes(e.szExeFile).lower())
+                    ok = k.Process32Next(snap, ctypes.byref(e))
+            finally:
+                k.CloseHandle(snap)
+    except Exception:
+        pass
+    return names
+
+
+def game_running():
+    """游戏进程在不在（helldivers2.exe）。"""
+    return b"helldivers2.exe" in _proc_names()
+
+
+def steam_running():
+    return b"steam.exe" in _proc_names()
+
+
+def launch_command():
+    """写进 Steam「启动选项」的那一行：先拉起搜索器，再照常启动游戏。"""
+    exe = os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else ""
+    if not exe:
+        return ""
+    return CMD_PREFIX + chr(34) + exe + chr(34) + " & %command%"
+
+
+def _vdf_escape(v):
+    return v.replace(BS, BS + BS).replace('"', BS + '"')
+
+
+def _vdf_unescape(v):
+    out, i = [], 0
+    while i < len(v):
+        if v[i] == BS and i + 1 < len(v):
+            out.append(v[i + 1])
+            i += 2
+        else:
+            out.append(v[i])
+            i += 1
+    return "".join(out)
+
+
+def _steam_localconfig():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            steam = winreg.QueryValueEx(k, "SteamPath")[0]
+    except Exception:
+        return ""
+    ud = os.path.join(steam, "userdata")
+    best, best_t = "", 0
+    try:
+        for name in os.listdir(ud):
+            p = os.path.join(ud, name, "config", "localconfig.vdf")
+            if os.path.isfile(p):
+                t = os.path.getmtime(p)
+                if t > best_t:
+                    best, best_t = p, t
+    except Exception:
+        pass
+    return best
+
+
+def _app_block(text, appid):
+    """在 VDF 里找 "553850" 对应的 { } 区间，返回 (起, {, }) 下标。"""
+    i = text.find('"%s"' % appid)
+    while i >= 0:
+        j = text.find("{", i)
+        if j < 0:
+            return None
+        depth, k = 0, j
+        while k < len(text):
+            if text[k] == "{":
+                depth += 1
+            elif text[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        if depth == 0:
+            return (i, j, k)
+        i = text.find('"%s"' % appid, i + 1)
+    return None
+
+
+def steam_launch_get():
+    """读 Steam 启动项里当前的值（读不到就返回空串）。"""
+    p = _steam_localconfig()
+    if not p:
+        return ""
+    try:
+        text = open(p, "r", encoding="utf-8", errors="replace").read()
+    except Exception:
+        return ""
+    blk = _app_block(text, str(APP_ID))
+    if not blk:
+        return ""
+    body = text[blk[1]:blk[2]]
+    m = re.search(r'"LaunchOptions"\s*"((?:[^"\\]|\\.)*)"', body)
+    return _vdf_unescape(m.group(1)) if m else ""
+
+
+def steam_launch_set(cmd):
+    """把启动项写进 Steam 的 localconfig.vdf。Steam 在跑时不写（会被覆盖）。"""
+    if steam_running():
+        return False, "steam_running"
+    p = _steam_localconfig()
+    if not p:
+        return False, "no_config"
+    try:
+        text = open(p, "r", encoding="utf-8", errors="replace").read()
+    except Exception:
+        return False, "read_fail"
+    blk = _app_block(text, str(APP_ID))
+    if not blk:
+        return False, "no_app"
+    i, j, k = blk
+    body = text[j:k]
+    esc = cmd.replace("\\", "\\\\").replace('"', '\\"')
+    m = re.search(r'("LaunchOptions"\s*)"(?:[^"\\]|\\.)*"', body)
+    if m:
+        new_body = body[:m.start()] + m.group(1) + '"' + esc + '"' + body[m.end():]
+    else:
+        ins = '\n\t\t\t\t\t\t\t"LaunchOptions"\t\t"%s"' % esc
+        pos = body.rfind("}")
+        new_body = body[:pos] + ins + body[pos:]
+    new_text = text[:j] + new_body + text[k:]
+    try:
+        import shutil
+        shutil.copy2(p, p + ".hd2bak")
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(new_text)
+    except Exception as exc:
+        return False, "write_fail: %s" % exc
+    return True, ""
 
 
 def cleanup_old():
@@ -3192,31 +3628,58 @@ RESTART_STATE = {"error": ""}
 UPGRADE_PROGRESS = {"active": False, "got": 0, "total": 0, "url": ""}
 
 
+def _fresh_instance():
+    """8731–8760 里有没有「版本号不等于当前进程」的实例：说明新版已经起来了。"""
+    for port in range(8731, 8761):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/self" % port, timeout=0.5) as r:
+                data = json.loads(r.read().decode("utf-8"))
+        except Exception:
+            continue
+        if isinstance(data, dict) and data.get("v") not in (None, VERSION):
+            return port
+    return 0
+
+
 def restart_app():
-    """启动新进程并观察几秒：起不来就把 .old 换回去，避免用户只剩一个坏 exe。"""
+    """启动新进程并等它接管，失败不回滚。
+
+    旧逻辑只观察 6 秒，新 exe 被杀软拦住（python311.dll 那类）就自动回滚到旧版，
+    结果用户永远停在旧版本。现在：最多等 20 秒、失败重试一次、**不回滚**；
+    真起不来就把提示写进 RESTART_STATE 让界面显示，旧版留在 .old 里可手动恢复。
+    """
     exe = os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else ""
     if not exe or not os.path.exists(exe):
         os._exit(0)
         return
-    old = exe + ".old"
-    try:
-        time.sleep(2.0)              # 等杀软扫完刚替换的 exe，减少首次解压被拦
-        proc = subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True)
-    except Exception as exc:
-        RESTART_STATE["error"] = "启动新版本失败：%s" % exc
-        return
-    for _ in range(24):                      # 最多观察 6 秒
-        time.sleep(0.25)
-        if proc.poll() is not None:
-            try:
-                if os.path.exists(old):
-                    os.remove(exe)
-                    os.rename(old, exe)
-                RESTART_STATE["error"] = "新版本启动失败，已恢复到旧版"
-            except Exception as exc:
-                RESTART_STATE["error"] = "新版本启动失败，且回滚失败：%s" % exc
-            return
-    os._exit(0)
+    time.sleep(2.0)                       # 等杀软扫完刚替换的 exe
+    reason = ""
+    for _attempt in (1, 2):
+        try:
+            proc = subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True,
+                                       creationflags=NO_WINDOW)
+        except Exception as exc:
+            reason = "启动新版本失败：%s" % exc
+            time.sleep(1.5)
+            continue
+        started = False
+        for _ in range(80):               # 最多 20 秒
+            time.sleep(0.25)
+            if _fresh_instance():
+                started = True
+                break
+            if proc.poll() is not None:
+                reason = "新版本启动后立刻退出（多半被杀软拦住了）"
+                break
+        else:
+            if proc.poll() is None:       # 进程活着但没探到端口，也当它起来了
+                started = True
+        if started:
+            os._exit(0)
+        time.sleep(1.5)
+    RESTART_STATE["error"] = (
+        "新版已替换，但没能启动（%s）。请关掉安全软件的提示后，手动双击同目录的 "
+        "HD2LobbyBrowser.exe；旧版备份在 HD2LobbyBrowser.exe.old。" % (reason or "未知原因"))
 
 
 def pick_port(start=8731):

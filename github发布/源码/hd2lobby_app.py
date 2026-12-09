@@ -6,12 +6,17 @@
 
 不注入、不读游戏内存、不碰 EAC。
 """
+import sys
+
+# ---- 轻量 helper：拉起游戏 ----
+# 必须在 import webview 之前返回：webview 会拖 clr_loader → cffi_backend，
+# PyInstaller 的 helper 进程里缺这个模块会直接崩（用户看到 "Failed to create a .NET runtime"）。
 import ctypes
 import ctypes.wintypes as wt
 import json
 import os
 import socket
-import sys
+import subprocess
 import threading
 import time
 import traceback
@@ -129,6 +134,7 @@ def start_server():
     srv = core.ThreadingHTTPServer(("127.0.0.1", port), core.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return port
+
 
 
 def main():

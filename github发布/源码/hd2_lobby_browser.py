@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""HD2 大厅搜索器 V32
+"""HD2 大厅搜索器 V33
 
 游戏外进程用 Steam 的公共大厅列表（ISteamMatchmaking）列出《绝地潜兵2》的公开房间，
 点「加入」通过 steam://joinlobby 让正在运行的游戏进房。
@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 32
+VERSION = 33
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -413,6 +413,19 @@ I18N = {
         "attach_title": "依附游戏自动启动",
         "attach_how": "在 Steam 里右键《绝地潜兵2》→ 属性 → 通用 → 启动选项，粘贴下面这一行（Steam 正在运行时代码无法自动写入，需先退出 Steam 再勾选，或直接手动粘贴）：",
         "attach_note": "之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。",
+        "attach_args": "附加启动参数",
+        "attach_args_tip": "可留空。填了会拼在 %command% 后面传给游戏，例如 +connect_lobby -1（跳过开场动画）。",
+        "rand_btn": "随机加入",
+        "rand_title": "随机加入",
+        "rand_desc": "按照当前已筛选的大厅列表加入房间：优先建立时间短、延迟低、人数少的。",
+        "rand_min": "最短",
+        "rand_max": "最长",
+        "rand_unit": "分钟",
+        "rand_tip": "推荐设置建立时间为 1–15 分钟；建立时间越长，越容易进入已经结束战斗的房间。",
+        "rand_go": "加入",
+        "rand_cancel": "取消",
+        "rand_count": "符合条件：{n} 个房间",
+        "rand_none": "没有符合条件的房间，请放宽建立时间。",
         "launching": "正在启动…",
         "launch_running": "游戏已启动",
         "launch_ok": "游戏已拉起，正在重新连接 Steam…",
@@ -557,6 +570,19 @@ I18N = {
         "attach_title": "Auto-start with game",
         "attach_how": "In Steam: right-click Helldivers 2 → Properties → General → Launch Options, then paste the line below (cannot be written automatically while Steam is running — quit Steam first, or paste it manually):",
         "attach_note": "From then on the browser opens automatically whenever the game starts from Steam. Delete the line to undo.",
+        "attach_args": "Extra launch args",
+        "attach_args_tip": "Optional. Appended after %command% and passed to the game, e.g. +connect_lobby -1 (skip intro).",
+        "rand_btn": "Random join",
+        "rand_title": "Random join",
+        "rand_desc": "Joins a lobby from the currently filtered list, preferring recently created, low-ping, low-population rooms.",
+        "rand_min": "Min",
+        "rand_max": "Max",
+        "rand_unit": "min",
+        "rand_tip": "1–15 minutes is recommended; older lobbies are more likely to be already finished.",
+        "rand_go": "Join",
+        "rand_cancel": "Cancel",
+        "rand_count": "Matching: {n} rooms",
+        "rand_none": "No room matches; widen the age range.",
         "launching": "Launching…",
         "launch_running": "Game is running",
         "launch_ok": "Game launched, reconnecting to Steam…",
@@ -1678,6 +1704,24 @@ button:active{background:#3a4a5e;border-color:#7591b3;color:#ffffff;transform:tr
   box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
 .bybtns{display:flex;gap:6px;align-items:center}
 #attach.atc{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px;font-weight:600}
+#randjoin{padding:5px 12px;border-radius:8px;font-weight:600;
+  background:#2f6fb5;border:1px solid #2f6fb5;color:#fff}
+#randjoin:hover{background:#3d82cf;border-color:#3d82cf}
+.rng{position:relative;height:34px;margin:14px 0 4px}
+.rngtrack{position:absolute;left:0;right:0;top:13px;height:8px;background:#1b2330;
+  border-radius:4px;border:1px solid #3a4759;overflow:hidden}
+.rngtrack>i{position:absolute;top:0;bottom:0;background:#2f6fb5;border-radius:4px}
+.rng input[type=range]{position:absolute;left:0;top:6px;width:100%;height:22px;margin:0;
+  background:none;-webkit-appearance:none;pointer-events:none}
+.rng input[type=range]::-webkit-slider-runnable-track{background:none;height:22px}
+.rng input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;
+  width:16px;height:16px;margin-top:3px;border-radius:50%;background:#dceafd;
+  border:2px solid #2f6fb5;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.55)}
+.rngvals{display:flex;align-items:center;gap:14px;margin:10px 0 2px;font-size:13px;color:#aeb9c8}
+.rngvals input{width:64px;background:#1d2530;border:1px solid #3a4759;border-radius:7px;
+  color:#cfe2f5;font-size:13px;padding:4px 6px;text-align:center;outline:none}
+.rngvals input:focus{border-color:#7db4ea}
+.rngcnt{margin-left:auto;font-size:12.5px;color:#8fb3d9}
 button.primary{background:#c8a13a;border-color:#c8a13a;color:#1a1a1a;font-weight:600}
 button.primary:hover{background:#d9b24b}
 button.primary:active{background:#f4dc92;border-color:#f4dc92;color:#12161c;transform:translateY(1px);
@@ -1934,6 +1978,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
       </div>
     </div>
     <button id="savepreset" data-i18n="save_preset">保存预设</button>
+    <button id="randjoin" data-i18n="rand_btn">随机加入</button>
     <button class="primary" id="refresh" data-i18n="refresh">刷新</button>
     <button id="upgrade" data-i18n="upgrade" disabled>升级</button>
     <button id="lang" title="language">EN</button>
@@ -2000,6 +2045,29 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div class="modal" id="rmodal">
+  <div class="mbox sbox">
+    <div class="ntitle" data-i18n="rand_title">随机加入</div>
+    <p class="mnote" style="display:block" data-i18n="rand_desc">按照当前已筛选的大厅列表加入房间：优先建立时间短、延迟低、人数少的。</p>
+    <div class="rng">
+      <div class="rngtrack"><i id="rngfill"></i></div>
+      <input type="range" id="rmin" min="0" max="60" step="1" value="1">
+      <input type="range" id="rmax" min="0" max="60" step="1" value="15">
+    </div>
+    <div class="rngvals">
+      <label><span data-i18n="rand_min">最短</span>
+        <input type="number" id="rminv" min="0" max="60" step="1" value="1"> <span data-i18n="rand_unit">分钟</span></label>
+      <label><span data-i18n="rand_max">最长</span>
+        <input type="number" id="rmaxv" min="0" max="60" step="1" value="15"> <span data-i18n="rand_unit">分钟</span></label>
+      <span class="rngcnt" id="rngcnt"></span>
+    </div>
+    <p class="mnote" style="display:block" data-i18n="rand_tip">推荐设置建立时间为 1–15 分钟；建立时间越长，越容易进入已经结束战斗的房间。</p>
+    <div class="mfoot">
+      <button id="rcancel" data-i18n="rand_cancel">取消</button>
+      <button class="primary" id="rgo" data-i18n="rand_go">加入</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="amodal">
   <div class="mbox sbox">
     <div class="ntitle" data-i18n="attach_title">依附游戏自动启动</div>
@@ -2008,6 +2076,11 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
       <input class="surl" id="acmd" readonly>
       <button class="scopy" id="acopy" data-i18n="share_copy">复制链接</button>
     </div>
+    <div class="srow">
+      <span class="slabel" data-i18n="attach_args">附加启动参数</span>
+      <input class="surl" id="aargs" placeholder="+connect_lobby -1" autocomplete="off">
+    </div>
+    <p class="mnote" style="display:block;font-size:12px" data-i18n="attach_args_tip">可留空。填了会拼在 %command% 后面传给游戏，例如 +connect_lobby -1（跳过开场动画）。</p>
     <p class="mnote" style="display:block" data-i18n="attach_note">之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。</p>
     <div class="mfoot"><button class="primary" id="aok" data-i18n="dl_close">关闭</button></div>
   </div>
@@ -2100,7 +2173,8 @@ function collectPreset(){
     planets: planetSet.size ? [...planetSet] : '',
     fronts: [...fronts], regions: [...regions], plats: [...plats], os: [...osSel],
     missions: [...missionSel], env: [...envSel], vars: [...varSel], diffs: [...diffSet], chips: chips,
-    sort: {key: sortKey, dir: sortDir}
+    sort: {key: sortKey, dir: sortDir},
+    rand: {min: randMin, max: randMax}
   };
 }
 async function savePreset(){
@@ -2134,7 +2208,8 @@ function applyPreset(p){
     const chips=p.chips||{};
     CHIP_IDS.forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.toggle('on', !!chips[id]); });
     if(p.sort && p.sort.key){ sortKey=p.sort.key; sortDir=(p.sort.dir===-1)?-1:1; }
-    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); syncMission(); syncVar();
+    if(p.rand && typeof p.rand==='object'){ randMin=p.rand.min; randMax=p.rand.max; }
+    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); syncMission(); syncVar(); randSync();
     return true;
   }catch(e){ return false; }
 }
@@ -2911,6 +2986,17 @@ async function initAttach(){
   try{
     const d=await (await fetch('/api/attach')).json();
     $('#attach').classList.toggle('on', !!d.on);
+    if($('#aargs')) $('#aargs').value = d.args || '';
+    if($('#acmd')) $('#acmd').value = d.cmd || '';
+  }catch(e){}
+}
+async function saveAttachArgs(){
+  const v=($('#aargs').value||'').trim();
+  const on=$('#attach').classList.contains('on');
+  try{
+    const d=await (await fetch('/api/attach?args='+encodeURIComponent(v)+(on?'&on=1':''))).json();
+    if(d.cmd) $('#acmd').value = d.cmd;
+    if(on && !d.ok) openAttachHelp(d.cmd || '');
   }catch(e){}
 }
 function openAttachHelp(cmd){
@@ -2946,6 +3032,66 @@ $('#attach').onclick=async()=>{
   }
 };
 initAttach();
+$('#aargs').onchange=saveAttachArgs;
+$('#aargs').onblur=saveAttachArgs;
+
+/* ---------- 随机加入 ---------- */
+let randMin=1, randMax=15;
+function filteredRooms(){
+  const PRIVATE_ON = chipOn('c-private');
+  let rows=rooms.slice();
+  if(PRIVATE_ON) rows=rows.filter(r=>r.kind==='steam');
+  if(chipOn('c-sos')) rows=rows.filter(r=>r.sos);
+  if(missionSel.size) rows=rows.filter(r=>r.mission_name && missionSel.has(r.mission_name));
+  if(envSel.size) rows=rows.filter(r=>(r.map_types||[]).some(k=>envSel.has(k)));
+  if(varSel.size) rows=rows.filter(r=>(r.variants||[]).some(k=>varSel.has(k)));
+  return rows;
+}
+function randPool(){
+  const lo=randMin*60, hi=randMax*60;
+  return filteredRooms().filter(r=>r.lobby!==selfLobby && r.age!=null && r.age>=lo && r.age<=hi);
+}
+function randSync(){
+  randMin=Math.max(0,Math.min(60,Math.round(Number(randMin)||0)));
+  randMax=Math.max(0,Math.min(60,Math.round(Number(randMax)||0)));
+  if(randMin>randMax){ const t=randMin; randMin=randMax; randMax=t; }
+  if($('#rmin')) $('#rmin').value=randMin;
+  if($('#rmax')) $('#rmax').value=randMax;
+  if($('#rminv') && document.activeElement!==$('#rminv')) $('#rminv').value=randMin;
+  if($('#rmaxv') && document.activeElement!==$('#rmaxv')) $('#rmaxv').value=randMax;
+  const a=randMin/60*100, b=randMax/60*100;
+  if($('#rngfill')){ $('#rngfill').style.left=a+'%'; $('#rngfill').style.width=Math.max(0,b-a)+'%'; }
+  const n=randPool().length;
+  if($('#rngcnt')) $('#rngcnt').textContent=T('rand_count').replace('{n}', n);
+  if($('#rgo')) $('#rgo').disabled = (n===0);
+}
+function randPick(){
+  const pool=randPool();
+  if(!pool.length) return null;
+  // 先取建立时间最短的一批（30 秒内算同一批），再按 延迟 → 人数 挑
+  const minAge=Math.min.apply(null, pool.map(r=>r.age));
+  const near=pool.filter(r=>r.age<=minAge+30);
+  near.sort((a,b)=>{
+    const pa=(a.ping==null?250:a.ping), pb=(b.ping==null?250:b.ping);
+    if(pa!==pb) return pa-pb;
+    return (a.members||0)-(b.members||0);
+  });
+  return near[0];
+}
+$('#randjoin').onclick=()=>{ randSync(); $('#rmodal').classList.add('open'); };
+$('#rcancel').onclick=()=>$('#rmodal').classList.remove('open');
+$('#rmodal').addEventListener('click',e=>{ if(e.target===$('#rmodal')) $('#rmodal').classList.remove('open'); });
+$('#rmin').oninput=()=>{ randMin=$('#rmin').value; randSync(); };
+$('#rmax').oninput=()=>{ randMax=$('#rmax').value; randSync(); };
+$('#rminv').oninput=()=>{ randMin=$('#rminv').value; randSync(); };
+$('#rmaxv').oninput=()=>{ randMax=$('#rmaxv').value; randSync(); };
+$('#rgo').onclick=async()=>{
+  const r=randPick();
+  if(!r){ alert(T('rand_none')); return; }
+  $('#rmodal').classList.remove('open');
+  await join(r.lobby, r.host, $('#rgo'));
+};
+randSync();
 $('#pbtn').onclick=e=>{
   e.stopPropagation();
   const p=$('#ppanel');
@@ -3180,18 +3326,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"running": game_running()}, ensure_ascii=False))
         if u.path == "/api/attach":
             on = q.get("on", [None])[0]
+            args = q.get("args", [None])[0]
+            if args is not None:
+                set_attach_args(args)
             cmd = launch_command()
             if on is None:
                 cur = steam_launch_get()
                 return self._send(200, json.dumps(
-                    {"on": bool(cmd) and cur == cmd, "cmd": cmd,
+                    {"on": bool(cmd) and cur == cmd, "cmd": cmd, "args": attach_args(),
                      "steam_running": steam_running()}, ensure_ascii=False))
             if str(on) in ("1", "true", "yes", "on"):
                 ok, why = steam_launch_set(cmd)
             else:
                 ok, why = steam_launch_set("")
             return self._send(200, json.dumps(
-                {"ok": ok, "error": why, "cmd": cmd,
+                {"ok": ok, "error": why, "cmd": cmd, "args": attach_args(),
                  "on": bool(cmd) and steam_launch_get() == cmd},
                 ensure_ascii=False))
         if u.path == "/api/preset":
@@ -3413,6 +3562,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
 BS = chr(92)
 ATTACH_FILE = "attach_game.txt"          # 旧版守护进程的开关，仅用于清理
+ATTACH_ARGS_FILE = "attach_args.txt"     # 附加启动参数
 LAUNCH_OPT_KEY = "LaunchOptions"
 CMD_PREFIX = "cmd" + " /c start " + chr(34) + chr(34) + " "
 
@@ -3459,11 +3609,31 @@ def steam_running():
 
 
 def launch_command():
-    """写进 Steam「启动选项」的那一行：先拉起搜索器，再照常启动游戏。"""
+    """写进 Steam「启动选项」的那一行：先拉起搜索器，再照常启动游戏（附加参数拼在 %command% 后面）。"""
     exe = os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else ""
     if not exe:
         return ""
-    return CMD_PREFIX + chr(34) + exe + chr(34) + " & %command%"
+    extra = attach_args()
+    cmd = CMD_PREFIX + chr(34) + exe + chr(34) + " & %command%"
+    return cmd + ((" " + extra) if extra else "")
+
+
+def attach_args():
+    """附加启动参数（例如 +connect_lobby -1），原样拼在 %command% 后面。"""
+    try:
+        with open(os.path.join(HERE, ATTACH_ARGS_FILE), "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except Exception:
+        return ""
+
+
+def set_attach_args(v):
+    try:
+        with open(os.path.join(HERE, ATTACH_ARGS_FILE), "w", encoding="utf-8") as fh:
+            fh.write((v or "").strip())
+        return True
+    except Exception:
+        return False
 
 
 def _vdf_escape(v):

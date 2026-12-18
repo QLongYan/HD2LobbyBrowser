@@ -74,6 +74,7 @@ GITHUB_MIRRORS = ("https://ghproxy.net/", "https://gh-proxy.com/")   # 国内直
 VER_INFO = {"latest": None, "url": GITHUB_PAGE, "file": "", "checked": False,
             "error": "", "source": ""}
 VER_DONE = threading.Event()
+VER_LOCK = threading.Lock()
 
 
 def _ver_json(url, timeout=6):
@@ -151,6 +152,22 @@ def check_update():
                          "source": "github"})
     finally:
         VER_DONE.set()
+
+
+def start_update_check():
+    """同一时间只执行一次检查，允许失败后重试。"""
+    if not VER_LOCK.acquire(blocking=False):
+        return
+    VER_DONE.clear()
+
+    def run():
+        try:
+            check_update()
+        finally:
+            VER_DONE.set()
+            VER_LOCK.release()
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 MISSION_HASH = {}
@@ -2474,6 +2491,7 @@ $('#dlrestart').onclick=async()=>{
   }
 };
 $('#upgrade').onclick=async()=>{
+  if(VER && VER.error){ await initVersion(3,true); return; }
   const btn=$('#upgrade'); const label=btn.textContent;
   btn.disabled=true; btn.textContent=T('upgrading');
   DL_LAST=-1; DL_STALL=Date.now(); DL_WARNED=false;
@@ -3270,6 +3288,7 @@ function paintVersion(v){
     a.className='newver bad';
     a.textContent=T('check_failed');
     a.title=v.error;
+    a.onclick=()=>initVersion(3,true);
     up.disabled=false; up.classList.remove('hot');   // 允许手动重试
   }else{
     a.className='newver';
@@ -3278,9 +3297,9 @@ function paintVersion(v){
   }
   a.style.display='inline-block';
 }
-async function initVersion(retry){
+async function initVersion(retry, force=false){
   try{
-    const v=await (await fetch('/api/version')).json();
+    const v=await (await fetch('/api/version'+(force?'?retry=1':''))).json();
     VER=v;
     paintVersion(v);
     if(v && v.pending && retry>0) setTimeout(()=>initVersion(retry-1), 1500);
@@ -3375,6 +3394,8 @@ class Handler(BaseHTTPRequestHandler):
             html = html.replace("<script>", "<script>window.I18N=" + json.dumps(I18N, ensure_ascii=False) + ";\n", 1)
             return self._send(200, html, "text/html; charset=utf-8")
         if u.path == "/api/version":
+            if q.get("retry", [""])[0] == "1":
+                start_update_check()
             # 启动时后台已在查，这里最多等 4 秒，尽量让首个页面就拿到结果
             pending = not VER_DONE.wait(4.0)
             return self._send(200, json.dumps(
@@ -4034,7 +4055,7 @@ def main():
     LATENCY.warm()
     STATS.warm()
     port = pick_port()
-    threading.Thread(target=check_update, daemon=True).start()
+    start_update_check()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = "http://127.0.0.1:%d/" % port
     say("URL: " + url)

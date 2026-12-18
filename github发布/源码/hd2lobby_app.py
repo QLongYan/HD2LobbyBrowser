@@ -154,7 +154,7 @@ def main():
     core.STATS.warm()
 
     # 启动即查最新版（后台线程，不阻塞窗口）
-    threading.Thread(target=core.check_update, daemon=True).start()
+    core.start_update_check()
 
     port = start_server()
     url = "http://127.0.0.1:%d/" % port

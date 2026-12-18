@@ -11,6 +11,7 @@ import ctypes as C
 import ctypes.wintypes as W
 import io
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -1014,12 +1015,23 @@ def find_steam_api():
     if override and os.path.isfile(override):
         return override
     cands = []
+    steam = None
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
-            steam = winreg.QueryValueEx(k, "SteamPath")[0]
-    except Exception:
-        steam = None
+        for hive, key, value in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        ):
+            try:
+                with winreg.OpenKey(hive, key) as k:
+                    steam = winreg.QueryValueEx(k, value)[0]
+                if steam:
+                    break
+            except OSError:
+                continue
+    except ImportError:
+        pass
     libs = []
     if steam:
         vdf = os.path.join(steam, "steamapps", "libraryfolders.vdf")
@@ -1061,7 +1073,8 @@ class SteamLobbies:
         self.dll_path = ""
         self.names = {}
         self.rooms = {}
-        self._init()
+        self.presence = {}
+        self.dll_directory = None
 
     def _init(self):
         dll = find_steam_api()
@@ -1072,7 +1085,7 @@ class SteamLobbies:
         os.environ["SteamAppId"] = str(APP_ID)
         os.environ["SteamGameId"] = str(APP_ID)
         try:
-            os.add_dll_directory(os.path.dirname(dll))
+            self.dll_directory = os.add_dll_directory(os.path.dirname(dll))
         except Exception:
             pass
         try:
@@ -1126,6 +1139,7 @@ class SteamLobbies:
             msg = err.value.decode("utf-8", "replace") or "rc=%d" % rc
             self.err = ("Steam 初始化失败（%s）。请确认 Steam 客户端已启动并已登录。" % msg)
             return
+        self.ok = True
         self.mm = s.SteamAPI_SteamMatchmaking_v009()
         self.fr = s.SteamAPI_SteamFriends_v018()
         self.us = s.SteamAPI_SteamUser_v023()
@@ -1244,12 +1258,79 @@ class SteamLobbies:
     def search(self, planets=None, fronts=None, regions=None, plats=None, diffs=None,
                hide_nosession=True, hide_full=False, target=None, public_only=True,
                platforms=None):
-        """按战线平均分配、固定扫多个星球（Steam 每次最多 50 条），最后按条件筛。"""
-        if not self.ok:
-            return {"ok": False, "error": self.err or "Steam 未就绪"}
+        """在独立进程中查询，进程退出后释放 Steam 游戏身份。"""
         if not self.lock.acquire(timeout=60):
             return {"ok": False, "error": "上一次查询还没结束"}
+        process = receiver = sender = None
         try:
+            selected = planets or self.pick_planets(fronts, diffs)
+            options = dict(planets=selected, fronts=fronts, regions=regions, plats=plats,
+                           diffs=diffs, hide_nosession=hide_nosession, hide_full=hide_full,
+                           target=target, public_only=public_only, platforms=platforms)
+            ctx = multiprocessing.get_context("spawn")
+            receiver, sender = ctx.Pipe(duplex=False)
+            process = ctx.Process(target=_steam_query_worker, args=(sender, options))
+            PROGRESS.update({"running": True, "phase": "list", "started": time.time(),
+                             "scanned": 0, "total": 0})
+            process.start()
+            sender.close()
+            while True:
+                if receiver.poll(0.25):
+                    kind, payload = receiver.recv()
+                    if kind == "progress":
+                        PROGRESS.update(payload)
+                    elif kind == "result":
+                        break
+                elif not process.is_alive():
+                    raise RuntimeError("Steam 查询进程意外退出")
+            process.join(10)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                raise RuntimeError("Steam 查询进程未能退出")
+            res, self.self_id, self.presence, token, expiry = payload
+            if res.get("ok"):
+                rooms = res["rooms"]
+                for room in rooms:
+                    region = room.get("region")
+                    room["ping"] = LATENCY.region_ping(region) if LATENCY and region else None
+                    if WAR:
+                        room["variants"] = WAR.variants(room["planet"])
+                self.rooms = {r["lobby"]: r for r in rooms}
+                if PLATFORM and not platforms:
+                    PLATFORM.token, PLATFORM.token_exp = token, expiry
+                    todo = [r for r in rooms if r.get("host_entity") and not r.get("platform")]
+                    gen = ENRICH["gen"] + 1
+                    ENRICH.update({"running": bool(todo), "scanned": 0, "total": len(todo), "gen": gen})
+                    if todo:
+                        threading.Thread(target=self._enrich_bg, args=(todo, gen), daemon=True).start()
+            return res
+        except Exception:
+            return {"ok": False, "error": traceback.format_exc(limit=3)}
+        finally:
+            if process is not None and process.pid is not None and process.is_alive():
+                process.terminate()
+                process.join()
+            if receiver is not None:
+                receiver.close()
+            if sender is not None:
+                sender.close()
+            PROGRESS.update({"running": False, "phase": "idle"})
+            self.lock.release()
+
+    def _search_in_process(self, planets=None, fronts=None, regions=None, plats=None, diffs=None,
+               hide_nosession=True, hide_full=False, target=None, public_only=True,
+               platforms=None):
+        """按战线平均分配、固定扫多个星球（Steam 每次最多 50 条），最后按条件筛。"""
+        if not self.lock.acquire(timeout=60):
+            return {"ok": False, "error": "上一次查询还没结束"}
+        # Steam 仅在本次刷新期间使用游戏 AppID。无论成功或失败都恢复原环境。
+        previous_env = {key: os.environ.get(key) for key in ("SteamAppId", "SteamGameId")}
+        try:
+            self.err = ""
+            self._init()
+            if not self.ok:
+                return {"ok": False, "error": self.err or "Steam 未就绪"}
             if planets:
                 targets = [int(p) for p in planets][:self.MAX_QUERIES]
             else:
@@ -1316,7 +1397,8 @@ class SteamLobbies:
                     gen = ENRICH["gen"] + 1
                     ENRICH.update({"running": True, "scanned": 0, "total": len(todo), "gen": gen})
                     PLATFORM.login()              # 票据先在本线程取好，后台只发 HTTP
-                    threading.Thread(target=self._enrich_bg, args=(todo, gen), daemon=True).start()
+                    if not WORKER_MODE:
+                        threading.Thread(target=self._enrich_bg, args=(todo, gen), daemon=True).start()
                 else:
                     ENRICH.update({"running": False, "scanned": 0, "total": 0, "gen": ENRICH["gen"] + 1})
             return {"ok": True, "rooms": matched, "count": len(matched), "self": str(self.self_id),
@@ -1326,15 +1408,27 @@ class SteamLobbies:
         except Exception:
             return {"ok": False, "error": traceback.format_exc(limit=3)}
         finally:
-            PROGRESS.update({"running": False, "phase": "idle"})
-            self.lock.release()
+            try:
+                if self.ok:
+                    self.presence = self._read_self_lobby()
+            finally:
+                try:
+                    self.shutdown()
+                finally:
+                    for key, value in previous_env.items():
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
+                    PROGRESS.update({"running": False, "phase": "idle"})
+                    self.lock.release()
 
     def _enrich_bg(self, todo, gen):
         """后台补平台/房主名：翻页/再刷新时能直接命中缓存，不拖慢出表。"""
         def stop():
             return gen != ENRICH["gen"]
         try:
-            PLATFORM.enrich(todo, progress=ENRICH, budget=180.0, stop=stop)
+            PLATFORM.enrich(todo, progress=ENRICH, budget=180.0, stop=stop, allow_login=False)
         except Exception:
             pass
         finally:
@@ -1432,6 +1526,10 @@ class SteamLobbies:
         return "steam://joinlobby/%d/%s/%s" % (APP_ID, lobby, who)
 
     def self_lobby(self):
+        # 状态轮询只返回上次刷新时采集的快照。
+        return dict(self.presence)
+
+    def _read_self_lobby(self):
         if not self.ok:
             return {}
         try:
@@ -1452,6 +1550,9 @@ class SteamLobbies:
             except Exception:
                 pass
             self.ok = False
+        if self.dll_directory is not None:
+            self.dll_directory.close()
+            self.dll_directory = None
 
     def restart(self):
         """放开 AppID 后重新初始化（拉起游戏之后用）。"""
@@ -1548,7 +1649,7 @@ class PlatformIndex:
             "Entity": {"Id": entity, "Type": "title_player_account"},
             "IncludeStatistics": False, "DataAsObject": True}, auth=token)
 
-    def lookup(self, entity):
+    def lookup(self, entity, allow_login=True):
         """返回 {"p": steam|psn|xbox, "name": 房主名} 或 None。"""
         if not entity:
             return None
@@ -1557,7 +1658,8 @@ class PlatformIndex:
             hit = self.cache.get(entity)
         if hit and now - hit[0] < (self.TTL_OK if hit[1] else self.TTL_BAD):
             return hit[1]
-        token = self.login()
+        token = self.login() if allow_login else (
+            self.token if time.time() < self.token_exp - 60 else "")
         if not token:
             return None                    # 登录失败属于临时错误，不写缓存
         d, code = None, 0
@@ -1565,7 +1667,7 @@ class PlatformIndex:
             d = self._profile(token, entity)
         except urllib.error.HTTPError as exc:
             code = exc.code
-            if exc.code in (401, 403):
+            if allow_login and exc.code in (401, 403):
                 token = self.login(force=True)
                 if token:
                     try:
@@ -1591,7 +1693,7 @@ class PlatformIndex:
             self.calls += 1
         return info
 
-    def enrich(self, rooms, limit=400, progress=None, budget=None, stop=None):
+    def enrich(self, rooms, limit=400, progress=None, budget=None, stop=None, allow_login=True):
         """给房间补 platform / host_name（只补还没查过的）。返回命中数。
 
         分块跑并带时间预算：一次刷新查不完就留到下次（结果缓存 30 分钟），
@@ -1603,7 +1705,7 @@ class PlatformIndex:
         end = time.time() + (self.BUDGET if budget is None else budget)
 
         def one(room):
-            info = self.lookup(room["host_entity"])
+            info = self.lookup(room["host_entity"], allow_login=allow_login)
             if info:
                 room["platform"] = info["p"]
                 if info.get("name") and not room.get("host_name"):
@@ -1668,6 +1770,38 @@ PROGRESS = {"running": False, "scanned": 0, "total": 0, "phase": "idle", "starte
 ENRICH = {"running": False, "scanned": 0, "total": 0, "gen": 0}   # 后台补平台/房主名的进度
 WAR = None            # WarEffects，由入口脚本初始化
 PLATFORM = None       # PlatformIndex，由入口脚本初始化
+WORKER_MODE = False
+
+
+def _steam_query_worker(connection, options):
+    """只在短生命周期的子进程里初始化 Steam。"""
+    global PLATFORM, WORKER_MODE
+    WORKER_MODE = True
+    steam = SteamLobbies()
+    PLATFORM = PlatformIndex(steam)
+    stop = threading.Event()
+
+    def report():
+        while not stop.wait(0.25):
+            try:
+                connection.send(("progress", dict(PROGRESS)))
+            except (OSError, EOFError):
+                break
+
+    reporter = threading.Thread(target=report, daemon=True)
+    reporter.start()
+    try:
+        try:
+            result = steam._search_in_process(**options)
+        except Exception:
+            result = {"ok": False, "error": traceback.format_exc(limit=3)}
+        finally:
+            stop.set()
+            reporter.join()
+        connection.send(("result", (result, steam.self_id, steam.presence,
+                                    PLATFORM.token, PLATFORM.token_exp)))
+    finally:
+        connection.close()
 
 
 # ---------------------------------------------------------------- HTTP 服务
@@ -3894,12 +4028,9 @@ def main():
     LATENCY = Latency()
     STATS = PlanetStats()
     FAILS = JoinFailures()
-    if STEAM.ok:
-        say("Steam OK, SteamID: %s" % STEAM.self_id)
-        LATENCY.warm()
-        STATS.warm()
-    else:
-        say("!! " + STEAM.err)
+    # Steam 在刷新时连接，启动时只预热公共数据。
+    LATENCY.warm()
+    STATS.warm()
     port = pick_port()
     threading.Thread(target=check_update, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
@@ -3922,4 +4053,5 @@ def main():
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     main()

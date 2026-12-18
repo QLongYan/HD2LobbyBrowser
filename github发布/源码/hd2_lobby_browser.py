@@ -1290,6 +1290,8 @@ class SteamLobbies:
                 raise RuntimeError("Steam 查询进程未能退出")
             res, self.self_id, self.presence, token, expiry = payload
             if res.get("ok"):
+                # 战争状态由主进程维护，子进程没有 WAR 实例。
+                res["war"] = bool(WAR and WAR.planets)
                 rooms = res["rooms"]
                 for room in rooms:
                     region = room.get("region")

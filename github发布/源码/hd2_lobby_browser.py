@@ -509,6 +509,8 @@ I18N = {
         "m_sel": "已选 {n} 项",
         "m_empty": "没有匹配的任务名",
         "m_select_all": "全选",
+        "m_exclude": "反选",
+        "m_exclude_sel": "已排除 {n} 项",
         "m_clear": "清空",
         "m_foot": "只列出当前结果里出现过的任务；筛选在本地完成，不影响难度。",
         "mis_hash_tip": "任务哈希 {h}",
@@ -666,6 +668,8 @@ I18N = {
         "m_sel": "{n} selected",
         "m_empty": "No matching mission",
         "m_select_all": "Select all",
+        "m_exclude": "Exclude",
+        "m_exclude_sel": "{n} excluded",
         "m_clear": "Clear",
         "m_foot": "Lists only missions found in the current results; filtering is local and does not change difficulty.",
         "mis_hash_tip": "Mission hash {h}",
@@ -1994,6 +1998,10 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 .mitem .mc{font-size:11px;color:#8b97a8;font-variant-numeric:tabular-nums;flex:none}
 .mitem.on{background:#2f6fb5;border-color:#7db4ea;color:#ffffff;font-weight:600}
 .mitem.on .mc{color:#dceafd}
+#mexclude.on,#mbtn.exclude{background:#a6323b;border-color:#ee7881;color:#fff}
+#mpanel.exclude .mitem input{accent-color:#e34d59}
+#mpanel.exclude .mitem.on{background:#84313a;border-color:#e77680;color:#fff}
+#mpanel.exclude .mitem.on .mc{color:#ffe2e4}
 .mempty{grid-column:1/-1;padding:24px;text-align:center;color:#8f9aab}
 .mfoot{padding:8px 12px;border-top:1px solid #3a4759;color:#96a1b1;font-size:12px;background:#232c39}
 #mbtn.on{border-color:#7db4ea;background:#2f6fb5;color:#ffffff;font-weight:700}
@@ -2099,6 +2107,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
                  placeholder="搜索任务名…" data-i18n-ph="m_search">
           <span class="mstat" id="mstat"></span>
           <button id="mselectall" data-i18n="m_select_all">全选</button>
+          <button id="mexclude" data-i18n="m_exclude" aria-pressed="false">反选</button>
           <button id="mclear" data-i18n="m_clear">清空</button>
         </div>
         <div class="mgrid" id="mgrid"></div>
@@ -2277,6 +2286,7 @@ let selfRoom=null;
 let loadTime='';
 let sortKey='ping', sortDir=1;
 const fronts=new Set(), regions=new Set(), plats=new Set(), osSel=new Set(), missionSel=new Set(), envSel=new Set(), varSel=new Set();
+let missionExclude=false;
 const FRONTS=[['Terminids','f_term','f-term'],['Automatons','f_auto','f-auto'],['Illuminate','f_illu','f-illu']];
 const REGIONS=[['AS','r_as'],['NA','r_na'],['EU','r_eu'],['OC','r_oc'],['SA','r_sa'],['ME','r_me'],['AF','r_af']];
 const PLATS=[['private','p_private']];
@@ -2325,7 +2335,7 @@ function collectPreset(){
   return {
     planets: planetSet.size ? [...planetSet] : '',
     fronts: [...fronts], regions: [...regions], plats: [...plats], os: [...osSel],
-    missions: [...missionSel], env: [...envSel], vars: [...varSel], diffs: [...diffSet], chips: chips,
+    missions: [...missionSel], missionExclude: missionExclude, env: [...envSel], vars: [...varSel], diffs: [...diffSet], chips: chips,
     sort: {key: sortKey, dir: sortDir},
     rand: {min: randMin, max: randMax}
   };
@@ -2356,6 +2366,7 @@ function applyPreset(p){
     plats.clear();   (p.plats||[]).forEach(v=>plats.add(v));
     osSel.clear();   (p.os||[]).forEach(v=>osSel.add(v));
     missionSel.clear(); (p.missions||[]).forEach(v=>missionSel.add(v));
+    missionExclude=!!p.missionExclude;
     envSel.clear();   (p.env||[]).forEach(v=>{ const n=Number(v); if(n) envSel.add(n); });
     varSel.clear();   (p.vars||[]).forEach(v=>varSel.add(String(v)));
     const chips=p.chips||{};
@@ -2529,8 +2540,17 @@ function syncMission(){
   if(!btn) return;
   const on=missionSel.size>0;
   btn.classList.toggle('on', on);
+  btn.classList.toggle('exclude', missionExclude);
+  $('#mpanel').classList.toggle('exclude', missionExclude);
+  $('#mexclude').classList.toggle('on', missionExclude);
+  $('#mexclude').setAttribute('aria-pressed', String(missionExclude));
   document.getElementById('mcount').textContent = on ? missionSel.size : '';
-  document.getElementById('mstat').textContent = on ? T('m_sel').replace('{n}', missionSel.size) : T('m_all');
+  document.getElementById('mstat').textContent = on ? T(missionExclude?'m_exclude_sel':'m_sel').replace('{n}', missionSel.size) : T('m_all');
+}
+function matchesMission(r){
+  if(!missionSel.size) return true;
+  const selected=!!r.mission_name && missionSel.has(r.mission_name);
+  return missionExclude ? !selected : selected;
 }
 /* ---- 地图类型（场景）：服务端按 mission_hash 给 map_kind / map_alts ---- */
 function envBase(k){
@@ -2704,6 +2724,11 @@ $('#mselectall').onclick=e=>{
   e.stopPropagation();
   Object.keys(missionCounts()).forEach(n=>missionSel.add(n));
   buildMissionPanel(true); render();
+};
+$('#mexclude').onclick=e=>{
+  e.stopPropagation();
+  missionExclude=!missionExclude;
+  syncMission(); render();
 };
 $('#mclear').onclick=e=>{
   e.stopPropagation();
@@ -3037,7 +3062,7 @@ function render(){
   let rows=rooms.slice();
   if(PRIVATE_ON) rows=rows.filter(r=>r.kind==='steam');      // 私服 = Steam 直连房（跨平台关）
   if(chipOn('c-sos')) rows=rows.filter(r=>r.sos);
-  if(missionSel.size) rows=rows.filter(r=>r.mission_name && missionSel.has(r.mission_name));
+  if(missionSel.size) rows=rows.filter(matchesMission);
   if(envSel.size) rows=rows.filter(r=>(r.map_types||[]).some(k=>envSel.has(k)));
   if(varSel.size) rows=rows.filter(r=>(r.variants||[]).some(k=>varSel.has(k)));
   const f=KEYVAL[sortKey]||KEYVAL.ping;
@@ -3196,7 +3221,7 @@ function filteredRooms(){
   let rows=rooms.slice();
   if(PRIVATE_ON) rows=rows.filter(r=>r.kind==='steam');
   if(chipOn('c-sos')) rows=rows.filter(r=>r.sos);
-  if(missionSel.size) rows=rows.filter(r=>r.mission_name && missionSel.has(r.mission_name));
+  if(missionSel.size) rows=rows.filter(matchesMission);
   if(envSel.size) rows=rows.filter(r=>(r.map_types||[]).some(k=>envSel.has(k)));
   if(varSel.size) rows=rows.filter(r=>(r.variants||[]).some(k=>varSel.has(k)));
   return rows;

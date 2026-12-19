@@ -830,6 +830,8 @@ class PlanetStats:
         self.at = 0
         self.lock = threading.Lock()
         self.fetching = False
+        self.ready = threading.Event()
+        self.ready.set()
         self.bad_until = 0
         self._load_cache()
 
@@ -867,9 +869,16 @@ class PlanetStats:
         with self.lock:
             if self.counts and time.time() - self.at < self.TTL:
                 return self.counts
-            if self.fetching and not block:
+            waiting = self.fetching
+            if not waiting:
+                self.fetching = True
+                self.ready.clear()
+            elif not block:
                 return self.counts
-            self.fetching = True
+        if waiting:
+            self.ready.wait(15)
+            with self.lock:
+                return self.counts
         try:
             if time.time() < self.bad_until:
                 raise RuntimeError("community api recently failed")
@@ -902,7 +911,8 @@ class PlanetStats:
                 self.bad_until = 0
                 self._save_cache()
         except Exception:
-            self.bad_until = time.time() + 300      # 5 分钟内不再等社区 API
+            if time.time() >= self.bad_until:
+                self.bad_until = time.time() + 300
             # 社区 API 不通时退回 Arrowhead 官方战争状态（只取人数/归属）
             try:
                 wid = WAR.war if WAR else 801
@@ -926,6 +936,7 @@ class PlanetStats:
         finally:
             with self.lock:
                 self.fetching = False
+                self.ready.set()
         return self.counts
 
     def factions(self):
@@ -937,7 +948,17 @@ class PlanetStats:
             return dict(self.owners), self.at
 
     def warm(self):
-        threading.Thread(target=self.get, daemon=True).start()
+        def run():
+            while True:
+                self.get()
+                with self.lock:
+                    delay = max(30, min(self.TTL, self.TTL - (time.time() - self.at)))
+                time.sleep(delay)
+        threading.Thread(target=run, daemon=True).start()
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.counts)
 
 
 # ---------------------------------------------------------------- 星球变种（战争状态）
@@ -2785,19 +2806,17 @@ function togglePlanet(i, on){
   pStat(); buildSectorCol();
 }
 let planetPollTimer=null;
-async function pollPlanets(tries){
-  tries = tries || 12;
-  for(let i=0;i<tries;i++){
-    try{
-      const d=await (await fetch('/api/planets')).json();
-      const sum=(d.planets||[]).reduce((a,p)=>a+(p.pc||0),0);
-      if(sum>0){
-        planets=d.planets; fillPlanets(); updateDBtn();
-        return;
-      }
-    }catch(e){}
-    await new Promise(r=>setTimeout(r,1500));
-  }
+let planetUpdated=0;
+async function pollPlanets(){
+  try{
+    const d=await (await fetch('/api/planets')).json();
+    if(d.updated && d.updated!==planetUpdated){
+      planetUpdated=d.updated;
+      planets=d.planets; fillPlanets(); updateDBtn();
+    }
+  }catch(e){}
+  clearTimeout(planetPollTimer);
+  planetPollTimer=setTimeout(pollPlanets, 30000);
 }
 function fillPlanets(){
   if(!$('#ppanel').classList.contains('open')) draftPlanet=new Set(planetSet);
@@ -3343,7 +3362,7 @@ fetch('/api/preset').then(r=>r.json()).catch(()=>({})).then(p=>{
   if(PRESET && Object.keys(PRESET).length){       // 有预设就套用，并按它直接搜
     applyPreset(PRESET);
   }
-  pollPlanets(12);
+  pollPlanets();
   load();
 });
 </script></body></html>
@@ -3430,7 +3449,7 @@ class Handler(BaseHTTPRequestHandler):
                  "restart_error": RESTART_STATE["error"]}, ensure_ascii=False))
             return
         if u.path == "/api/planets":
-            counts = STATS.get() if STATS else {}
+            counts = STATS.snapshot() if STATS else {}
             live = STATS.factions() if STATS else {}
             owners, updated = STATS.owner_map() if STATS else ({}, 0)
             out = [{"i": p["i"], "n": p["n"], "s": p["s"],

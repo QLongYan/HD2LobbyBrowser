@@ -7,6 +7,10 @@
 不注入、不读游戏内存、不碰 EAC。
 """
 import sys
+import multiprocessing
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
 
 # ---- 轻量 helper：拉起游戏 ----
 # 必须在 import webview 之前返回：webview 会拖 clr_loader → cffi_backend，
@@ -146,12 +150,11 @@ def main():
     core.PLATFORM = core.PlatformIndex(core.STEAM)
     core.WAR = core.WarEffects()
     core.WAR.warm()                     # 星球变种（战争状态），后台每 5 分钟刷一次
-    if core.STEAM.ok:
-        core.LATENCY.warm()
-        core.STATS.warm()
+    core.LATENCY.warm()
+    core.STATS.warm()
 
     # 启动即查最新版（后台线程，不阻塞窗口）
-    threading.Thread(target=core.check_update, daemon=True).start()
+    core.start_update_check()
 
     port = start_server()
     url = "http://127.0.0.1:%d/" % port

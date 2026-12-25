@@ -9,7 +9,7 @@
    "Spore Burst Strain"
   ],
   "rupture": [
-   "裂地变种",
+   "爆裂变种",
    "Rupture Strain"
   ],
   "jet": [
@@ -17,7 +17,7 @@
    "Jet Brigade"
   ],
   "incineration": [
-   "灼烧旅",
+   "炽灼部队",
    "Incineration Corps"
   ],
   "dragonroach": [
@@ -29,19 +29,19 @@
    "Hive Lords"
   ],
   "cyborg": [
-   "半机械人",
+   "生化人",
    "Cyborgs"
   ],
   "mindless": [
-   "无智群",
+   "无脑群氓",
    "Mindless Masses"
   ],
   "appropriator": [
-   "侵占者",
+   "占领者",
    "Appropriators"
   ],
   "votesnatch": [
-   "偷票者",
+   "窃票者",
    "Vote Snatchers"
   ],
   "invasion": [
@@ -49,23 +49,23 @@
    "Invasion Fleet"
   ],
   "greathost": [
-   "大群",
+   "大军",
    "The Great Host"
   ],
   "strider_surge": [
-   "工厂机兵激增",
+   "移动工厂激增",
    "Factory Strider Surge"
   ],
   "impaler_rampage": [
-   "穿刺虫暴走",
+   "穿刺虫激增",
    "Impaler Rampage"
   ],
   "spore_scav_rampage": [
-   "孢裂食腐虫暴走",
+   "孢裂食腐虫激增",
    "Spore Burst Scavenger Rampage"
   ],
   "charger_rampage": [
-   "冲锋虫暴走",
+   "强袭虫激增",
    "Charger Rampage"
   ],
   "heavy_armor_surge": [
@@ -73,7 +73,7 @@
    "Heavy Armor Surge"
   ],
   "hulk_surge": [
-   "浩克激增",
+   "巨型者激增",
    "Hulk Surge"
   ],
   "devastator_surge": [

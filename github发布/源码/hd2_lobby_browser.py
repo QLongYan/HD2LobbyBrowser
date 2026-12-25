@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""HD2 大厅搜索器 V33
+"""HD2 大厅搜索器 V34
 
 游戏外进程用 Steam 的公共大厅列表（ISteamMatchmaking）列出《绝地潜兵2》的公开房间，
 点「加入」通过 steam://joinlobby 让正在运行的游戏进房。
@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 33
+VERSION = 35
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -413,6 +413,23 @@ I18N = {
         "attach_title": "依附游戏自动启动",
         "attach_how": "在 Steam 里右键《绝地潜兵2》→ 属性 → 通用 → 启动选项，粘贴下面这一行（Steam 正在运行时代码无法自动写入，需先退出 Steam 再勾选，或直接手动粘贴）：",
         "attach_note": "之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。",
+        "th_follow": "关注",
+        "follow": "关注",
+        "followed": "已关注",
+        "c_follow": "只看关注",
+        "follows_btn": "关注列表",
+        "follows_open": "打开本地关注文档",
+        "tag_title": "添加到标签",
+        "tag_empty": "未设置（点击新建）",
+        "tag_new_prompt": "标签名称（最多 20 字）",
+        "tag_unfollow": "取消关注",
+        "tag_none": "还没有标签，点房主后面的「关注」新建",
+        "tag_clear": "清空筛选",
+        "tag_del_confirm": "删除标签 {n}？该标签下的关注会一起清掉。",
+        "first_title": "建议先启动游戏，再打开搜索器",
+        "first_body": "搜索器会占用《绝地潜兵2》的 Steam AppID。先开搜索器的话，Steam 会认为游戏已经在运行，从 Steam 点「开始游戏」就没有反应。\n\n推荐顺序：① 先从 Steam 启动游戏 → ② 再打开搜索器。\n或者点右下角「依附游戏自动启动」，把搜索器绑到 Steam 启动项上，以后启动游戏时会自动打开它。",
+        "first_attach": "去设置依附",
+        "first_ok": "知道了",
         "attach_args": "附加启动参数",
         "attach_args_tip": "可留空。填了会拼在 %command% 后面传给游戏，例如 +connect_lobby -1（跳过开场动画）。",
         "rand_btn": "随机加入",
@@ -435,6 +452,7 @@ I18N = {
         "launch_bye": "正在启动游戏，搜索器会自动重新打开…",
         "share_title": "分享链接以及 bug 反馈",
         "share_bili": "B站视频",
+        "share_a": "A网下载链接",
         "share_gh": "GitHub 下载链接",
         "share_copy": "复制链接",
         "share_copied": "已复制",
@@ -480,6 +498,10 @@ I18N = {
         "c_onlyname": "只看有房主名的房",
         "c_public": "只看公开房",
         "c_sos": "只看 SOS 房",
+        "c_cross": "开启跨平台功能的房主",
+        "cross_tip": "当房主开启 跨平台 功能之后，只允许同样开启 跨平台 功能的玩家进入，且不分辨客机和主机是否为同平台",
+        "cross_only": "只看开启跨平台房间",
+        "cross_exclude": "不看开启跨平台房间",
         "th_sos": "SOS",
         "newver": "有新版 V%s",
         "up_to_date": "已是最新版",
@@ -491,6 +513,10 @@ I18N = {
         "m_sel": "已选 {n} 项",
         "m_empty": "没有匹配的任务名",
         "m_select_all": "全选",
+        "m_exclude": "反选",
+        "m_exclude_sel": "已排除 {n} 项",
+        "tip_exclude": "不再出现反选所选择的选项",
+        "tip_follows": "当点击关注并添加到列表之后，勾选列表即可筛选关注房间",
         "m_clear": "清空",
         "m_foot": "只列出当前结果里出现过的任务；筛选在本地完成，不影响难度。",
         "mis_hash_tip": "任务哈希 {h}",
@@ -570,6 +596,23 @@ I18N = {
         "attach_title": "Auto-start with game",
         "attach_how": "In Steam: right-click Helldivers 2 → Properties → General → Launch Options, then paste the line below (cannot be written automatically while Steam is running — quit Steam first, or paste it manually):",
         "attach_note": "From then on the browser opens automatically whenever the game starts from Steam. Delete the line to undo.",
+        "th_follow": "Follow",
+        "follow": "Follow",
+        "followed": "Following",
+        "c_follow": "Following only",
+        "follows_btn": "Follow list",
+        "follows_open": "Open follows.json",
+        "tag_title": "Add to tag",
+        "tag_empty": "Empty (click to create)",
+        "tag_new_prompt": "Tag name (max 20 chars)",
+        "tag_unfollow": "Unfollow",
+        "tag_none": "No tags yet — click Follow on a host to create one",
+        "tag_clear": "Clear filter",
+        "tag_del_confirm": "Delete tag {n}? Its hosts will be unfollowed.",
+        "first_title": "Start the game first, then this tool",
+        "first_body": "This tool claims the Helldivers 2 Steam AppID. If it runs first, Steam thinks the game is already running and \"Play\" does nothing.\n\nRecommended: 1) start the game from Steam, 2) then open this tool.\nOr click \"Auto-start with game\" (bottom right) to bind this tool to Steam launch options.",
+        "first_attach": "Set up auto-start",
+        "first_ok": "Got it",
         "attach_args": "Extra launch args",
         "attach_args_tip": "Optional. Appended after %command% and passed to the game, e.g. +connect_lobby -1 (skip intro).",
         "rand_btn": "Random join",
@@ -592,6 +635,7 @@ I18N = {
         "launch_bye": "Launching the game, the browser will reopen automatically…",
         "share_title": "Share links & bug reports",
         "share_bili": "Bilibili video",
+        "share_a": "A-site download",
         "share_gh": "GitHub download",
         "share_copy": "Copy link",
         "share_copied": "Copied",
@@ -637,6 +681,10 @@ I18N = {
         "c_onlyname": "Named host only",
         "c_public": "Public only",
         "c_sos": "SOS only",
+        "c_cross": "Crossplay enabled host",
+        "cross_tip": "When the host enables Crossplay, only players who also enabled Crossplay can join, regardless of whether the host and guests are on the same platform.",
+        "cross_only": "Only crossplay-enabled rooms",
+        "cross_exclude": "Hide crossplay-enabled rooms",
         "th_sos": "SOS",
         "newver": "V%s available",
         "up_to_date": "Up to date",
@@ -648,6 +696,10 @@ I18N = {
         "m_sel": "{n} selected",
         "m_empty": "No matching mission",
         "m_select_all": "Select all",
+        "m_exclude": "Exclude",
+        "m_exclude_sel": "{n} excluded",
+        "tip_exclude": "Hide the options selected in Exclude mode",
+        "tip_follows": "After clicking Follow to add a host to the list, tick items in the list to filter followed rooms",
         "m_clear": "Clear",
         "m_foot": "Lists only missions found in the current results; filtering is local and does not change difficulty.",
         "mis_hash_tip": "Mission hash {h}",
@@ -1410,6 +1462,7 @@ class SteamLobbies:
             "platform": platform,
             "host_entity": host_entity,
             "session": bool(packet),
+            "crossplay": crossplay,
             "sos": sos,
             "privacy": privacy,
             "level": self._data(lid, b"13"),
@@ -1783,6 +1836,33 @@ th:last-child,td:last-child{width:1%;text-align:right;white-space:nowrap}
 .pv-pub{background:#23402f;color:#a6e6b6}.pv-fri{background:#47401f;color:#f0dda0}
 .pv-pri{background:#5a3636;color:#ffc2b2}.pv-unk{background:#2c3746;color:#a3aebe}
 .host{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbtn{padding:2px 9px;font-size:12px;border-radius:9px;background:#222b37;border:1px solid #3d4a5c;
+  color:#9fb0c4;white-space:nowrap}
+.fbtn:hover{border-color:#7db4ea;color:#dceafd}
+.fbtn.on{background:#2f6fb5;border-color:#7db4ea;color:#fff;font-weight:700}
+.ftag{display:inline-block;min-width:22px;text-align:center;padding:2px 7px;border-radius:9px;
+  background:#2f6fb5;border:1px solid #7db4ea;color:#fff;font-weight:700;font-size:12px}
+.tlist{max-height:min(52vh,420px);overflow:auto;margin-top:6px}
+.titem{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #3a4759;
+  border-radius:7px;background:#1b2330;margin-bottom:6px;cursor:pointer}
+.titem:hover{border-color:#7db4ea;background:#222c3a}
+.titem .tnum{flex:none;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;
+  background:#2f6fb5;color:#fff;font-weight:700;font-size:12px}
+.titem.empty .tnum{background:#33404f;color:#8b97a8}
+.titem .tname{flex:1;text-align:left;font-size:13.5px;color:#eef3f9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titem.empty .tname{color:#7d8899}
+.titem .tx{flex:none;padding:2px 8px;font-size:12px;background:transparent;border-color:#4a5a70;color:#9fb0c4}
+.titem .tx:hover{border-color:#ff6b57;color:#ff6b57;background:transparent}
+#fpanel{width:260px}
+#fpanel .fit{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12.5px;color:#cfd9e6;cursor:pointer}
+#fpanel .fit:hover{background:#2c3746;color:#fff}
+#fpanel .fit.on{background:#2f6fb5;color:#fff;font-weight:700}
+#fpanel .fit .fn{flex:none;width:18px;text-align:center;color:#8fb3d9;font-weight:700}
+#fpanel .fit.on .fn{color:#dceafd}
+#fpanel .fit .fc{margin-left:auto;color:#8b97a8;font-variant-numeric:tabular-nums}
+#fpanel .efoot a{color:#7fc4ff;text-decoration:none}
+#fpanel .efoot a:hover{text-decoration:underline}
+.fcol{white-space:nowrap}
 #mine.clr{cursor:pointer;border-color:#8a6a1f;color:#f0d07a}
 #mine.clr:hover{border-color:#ffe27a;color:#ffe27a}
 tr.mine td{background:rgba(200,161,58,.10)}
@@ -1841,6 +1921,32 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 .mitem .mc{font-size:11px;color:#8b97a8;font-variant-numeric:tabular-nums;flex:none}
 .mitem.on{background:#2f6fb5;border-color:#7db4ea;color:#ffffff;font-weight:600}
 .mitem.on .mc{color:#dceafd}
+#mexclude.on,#mbtn.exclude,#eexclude.on,#ebtn.exclude,#vexclude.on,#vbtn.exclude,#fexclude.on,#followsbtn.exclude{background:#a6323b;border-color:#ee7881;color:#fff}
+#epanel.exclude .eitem input,#vpanel.exclude .eitem input{accent-color:#e34d59}
+#epanel.exclude .eitem.on,#vpanel.exclude .eitem.on{background:#84313a;border-color:#e77680;color:#fff}
+#epanel.exclude .eitem.on .ec,#vpanel.exclude .eitem.on .ec{color:#ffe2e4}
+#tipbox{display:none;position:fixed;z-index:120;max-width:280px;background:#232c39;border:1px solid #4a5a70;
+  border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.5;color:#cfd9e6;
+  box-shadow:0 10px 28px rgba(0,0,0,.65);white-space:normal;pointer-events:none}
+#mpanel.exclude .mitem input{accent-color:#e34d59}
+#mpanel.exclude .mitem.on{background:#84313a;border-color:#e77680;color:#fff}
+#mpanel.exclude .mitem.on .mc{color:#ffe2e4}
+.crosswrap{position:relative;display:inline-block}
+.crossmenu{display:none;position:absolute;top:100%;left:0;padding-top:6px;z-index:60;width:300px}
+.crosswrap:hover .crossmenu{display:block}
+.crossbox{background:#232c39;border:1px solid #4a5a70;border-radius:8px;padding:8px 10px;
+  font-size:12px;line-height:1.55;color:#cfd9e6;box-shadow:0 10px 28px rgba(0,0,0,.65);white-space:normal}
+.crosstip2{margin-bottom:6px}
+.crossopt{padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12.5px;color:#cfd9e6;
+  border:1px solid transparent;user-select:none}
+.crossopt:hover{background:#2c3746;color:#fff}
+.crossopt.on{background:#2f6fb5;border-color:#7db4ea;color:#fff;font-weight:700;
+  box-shadow:0 0 12px rgba(64,138,214,.35)}
+.crossopt.excl.on{background:#a6323b;border-color:#ee7881;color:#fff;
+  box-shadow:0 0 12px rgba(200,70,70,.3)}
+.chip.exclude{background:#a6323b;border-color:#ee7881;color:#fff;font-weight:700;
+  box-shadow:0 0 0 1px rgba(238,120,129,.35),0 0 12px rgba(200,70,70,.3)}
+.chip.exclude::before{content:"\2715";font-size:11px;line-height:1;opacity:.95}
 .mempty{grid-column:1/-1;padding:24px;text-align:center;color:#8f9aab}
 .mfoot{padding:8px 12px;border-top:1px solid #3a4759;color:#96a1b1;font-size:12px;background:#232c39}
 #mbtn.on{border-color:#7db4ea;background:#2f6fb5;color:#ffffff;font-weight:700}
@@ -1928,14 +2034,20 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
       <button id="vbtn"><span data-i18n="var_btn">变种类型</span><b class="mcount" id="vcount"></b> ▾</button>
       <div class="epanel" id="vpanel">
         <div id="vgrid"></div>
-        <div class="efoot" data-i18n="var_tip"></div>
+        <div class="efoot" style="display:flex;gap:8px;align-items:center">
+          <span style="flex:1" data-i18n="var_tip"></span>
+          <button id="vexclude" data-i18n="m_exclude" data-tipkey="tip_exclude" aria-pressed="false">反选</button>
+        </div>
       </div>
     </div>
     <div class="eddd" id="eddd">
       <button id="ebtn"><span data-i18n="map_btn">地图类型</span><b class="mcount" id="ecount"></b> ▾</button>
       <div class="epanel" id="epanel">
         <div id="egrid"></div>
-        <div class="efoot" data-i18n="map_tip"></div>
+        <div class="efoot" style="display:flex;gap:8px;align-items:center">
+          <span style="flex:1" data-i18n="map_tip"></span>
+          <button id="eexclude" data-i18n="m_exclude" data-tipkey="tip_exclude" aria-pressed="false">反选</button>
+        </div>
       </div>
     </div>
     <div class="mdd" id="mdd">
@@ -1946,6 +2058,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
                  placeholder="搜索任务名…" data-i18n-ph="m_search">
           <span class="mstat" id="mstat"></span>
           <button id="mselectall" data-i18n="m_select_all">全选</button>
+          <button id="mexclude" data-i18n="m_exclude" data-tipkey="tip_exclude" aria-pressed="false">反选</button>
           <button id="mclear" data-i18n="m_clear">清空</button>
         </div>
         <div class="mgrid" id="mgrid"></div>
@@ -1977,6 +2090,17 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
         </div>
       </div>
     </div>
+    <div class="eddd" id="fdd">
+      <button id="followsbtn" data-i18n="follows_btn" data-tipkey="tip_follows">关注列表 ▾</button>
+      <div class="epanel" id="fpanel">
+        <div id="ftags"></div>
+        <div class="efoot" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button id="fexclude" data-i18n="m_exclude" data-tipkey="tip_exclude" aria-pressed="false">反选</button>
+          <a href="#" id="fopen" data-i18n="follows_open">打开本地关注文档</a>
+          <a href="#" id="fclear" style="display:none;margin-left:0" data-i18n="tag_clear">清空筛选</a>
+        </div>
+      </div>
+    </div>
     <button id="savepreset" data-i18n="save_preset">保存预设</button>
     <button id="randjoin" data-i18n="rand_btn">随机加入</button>
     <button class="primary" id="refresh" data-i18n="refresh">刷新</button>
@@ -1992,6 +2116,13 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <span class="tag" data-i18n="plat" style="margin-left:8px">平台</span>
     <div class="grp" id="plats"></div>
     <div class="grp" id="osgrp" style="margin-left:2px"></div>
+    <span class="crosswrap"><label class="chip" id="c-cross" data-i18n="c_cross">开启跨平台功能的房主</label>
+      <div class="crossmenu"><div class="crossbox">
+        <div class="crosstip2" data-i18n="cross_tip">当房主开启 跨平台 功能之后，只允许同样开启 跨平台 功能的玩家进入，且不分辨客机和主机是否为同平台</div>
+        <div class="crossopt" id="cross-only" data-i18n="cross_only">只看开启跨平台房间</div>
+        <div class="crossopt excl" id="cross-exclude" data-i18n="cross_exclude">不看开启跨平台房间</div>
+      </div></div>
+    </span>
     <div class="bybox">
       <span class="byline">By <b>QLongYan</b></span>
       <div class="bybtns">
@@ -2045,6 +2176,30 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div class="modal" id="fmodal">
+  <div class="mbox sbox">
+    <div class="ntitle" data-i18n="first_title">建议先启动游戏，再打开搜索器</div>
+    <p class="mnote" style="display:block" data-i18n="first_body">搜索器会占用《绝地潜兵2》的 Steam AppID。先开搜索器的话，Steam 会认为游戏已经在运行，从 Steam 点「开始游戏」就没有反应。
+
+推荐顺序：① 先从 Steam 启动游戏 → ② 再打开搜索器。
+或者点右下角「依附游戏自动启动」，把搜索器绑到 Steam 启动项上，以后启动游戏时会自动打开它。</p>
+    <div class="mfoot">
+      <button id="fattach" data-i18n="first_attach">去设置依附</button>
+      <button class="primary" id="fok" data-i18n="first_ok">知道了</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="tmodal">
+  <div class="mbox sbox">
+    <div class="ntitle" id="ttitle" data-i18n="tag_title">添加到标签</div>
+    <p class="mnote" style="display:block" id="tsub"></p>
+    <div class="tlist" id="tlist"></div>
+    <div class="mfoot" style="margin-top:12px">
+      <button id="tunfollow" data-i18n="tag_unfollow">取消关注</button>
+      <button class="primary" id="tclose" data-i18n="dl_close">关闭</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="rmodal">
   <div class="mbox sbox">
     <div class="ntitle" data-i18n="rand_title">随机加入</div>
@@ -2095,6 +2250,12 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
       <button class="scopy" data-copy="surl_bili" data-i18n="share_copy">复制链接</button>
     </div>
     <div class="srow">
+      <span class="slabel" data-i18n="share_a">A网下载链接</span>
+      <input class="surl" id="surl_a" readonly
+             value="https://ayakamods.com/mods/hd2lobbybrowser.6133/">
+      <button class="scopy" data-copy="surl_a" data-i18n="share_copy">复制链接</button>
+    </div>
+    <div class="srow">
       <span class="slabel" data-i18n="share_gh">GitHub 下载链接</span>
       <input class="surl" id="surl_gh" readonly
              value="https://github.com/QLongYan/HD2LobbyBrowser.git">
@@ -2107,6 +2268,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div id="tipbox"></div>
 <script>
 const $=s=>document.querySelector(s);
 const REGION_RANK={AS:1,OC:2,ME:3,EU:4,NA:5,SA:6,AF:7};
@@ -2124,6 +2286,7 @@ let selfRoom=null;
 let loadTime='';
 let sortKey='ping', sortDir=1;
 const fronts=new Set(), regions=new Set(), plats=new Set(), osSel=new Set(), missionSel=new Set(), envSel=new Set(), varSel=new Set();
+let missionExclude=false, tagExclude=false, envExclude=false, varExclude=false, crossMode='';
 const FRONTS=[['Terminids','f_term','f-term'],['Automatons','f_auto','f-auto'],['Illuminate','f_illu','f-illu']];
 const REGIONS=[['AS','r_as'],['NA','r_na'],['EU','r_eu'],['OC','r_oc'],['SA','r_sa'],['ME','r_me'],['AF','r_af']];
 const PLATS=[['private','p_private']];
@@ -2164,6 +2327,17 @@ function buildChips(){
   el.onclick=e=>{ e.preventDefault(); el.classList.toggle('on'); load(); };
 });
 function chipOn(id){ const e=document.getElementById(id); return !!(e && e.classList.contains('on')); }
+function setCross(mode){
+  crossMode=(mode==='only'||mode==='exclude')?mode:'';
+  const chip=$('#c-cross');
+  if(chip){ chip.classList.toggle('on', crossMode==='only'); chip.classList.toggle('exclude', crossMode==='exclude'); }
+  const o=$('#cross-only'), x=$('#cross-exclude');
+  if(o) o.classList.toggle('on', crossMode==='only');
+  if(x) x.classList.toggle('on', crossMode==='exclude');
+}
+$('#c-cross').onclick=e=>{ e.preventDefault(); };
+$('#cross-only').onclick=e=>{ e.preventDefault(); e.stopPropagation(); setCross(crossMode==='only'?'':'only'); render(); };
+$('#cross-exclude').onclick=e=>{ e.preventDefault(); e.stopPropagation(); setCross(crossMode==='exclude'?'':'exclude'); render(); };
 const CHIP_IDS=['c-nosession','c-hidefull','c-hidefail','c-public','c-sos'];
 let PRESET=null;
 function collectPreset(){
@@ -2172,8 +2346,9 @@ function collectPreset(){
   return {
     planets: planetSet.size ? [...planetSet] : '',
     fronts: [...fronts], regions: [...regions], plats: [...plats], os: [...osSel],
-    missions: [...missionSel], env: [...envSel], vars: [...varSel], diffs: [...diffSet], chips: chips,
+    missions: [...missionSel], missionExclude: missionExclude, env: [...envSel], envExclude: envExclude, vars: [...varSel], varExclude: varExclude, tagExclude: tagExclude, diffs: [...diffSet], chips: chips,
     sort: {key: sortKey, dir: sortDir},
+    cross: crossMode,
     rand: {min: randMin, max: randMax}
   };
 }
@@ -2203,13 +2378,16 @@ function applyPreset(p){
     plats.clear();   (p.plats||[]).forEach(v=>plats.add(v));
     osSel.clear();   (p.os||[]).forEach(v=>osSel.add(v));
     missionSel.clear(); (p.missions||[]).forEach(v=>missionSel.add(v));
+    missionExclude=!!p.missionExclude;
+    tagExclude=!!p.tagExclude; envExclude=!!p.envExclude; varExclude=!!p.varExclude;
     envSel.clear();   (p.env||[]).forEach(v=>{ const n=Number(v); if(n) envSel.add(n); });
     varSel.clear();   (p.vars||[]).forEach(v=>varSel.add(String(v)));
     const chips=p.chips||{};
     CHIP_IDS.forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.toggle('on', !!chips[id]); });
+    setCross(p.cross || ((chips && chips['c-cross']) ? 'only' : ''));
     if(p.sort && p.sort.key){ sortKey=p.sort.key; sortDir=(p.sort.dir===-1)?-1:1; }
     if(p.rand && typeof p.rand==='object'){ randMin=p.rand.min; randMax=p.rand.max; }
-    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); syncMission(); syncVar(); randSync();
+    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); syncMission(); syncEnv(); syncVar(); buildFollowMenu(); randSync();
     return true;
   }catch(e){ return false; }
 }
@@ -2375,8 +2553,17 @@ function syncMission(){
   if(!btn) return;
   const on=missionSel.size>0;
   btn.classList.toggle('on', on);
+  btn.classList.toggle('exclude', missionExclude);
+  $('#mpanel').classList.toggle('exclude', missionExclude);
+  $('#mexclude').classList.toggle('on', missionExclude);
+  $('#mexclude').setAttribute('aria-pressed', String(missionExclude));
   document.getElementById('mcount').textContent = on ? missionSel.size : '';
-  document.getElementById('mstat').textContent = on ? T('m_sel').replace('{n}', missionSel.size) : T('m_all');
+  document.getElementById('mstat').textContent = on ? T(missionExclude?'m_exclude_sel':'m_sel').replace('{n}', missionSel.size) : T('m_all');
+}
+function matchesMission(r){
+  if(!missionSel.size) return true;
+  const selected=!!r.mission_name && missionSel.has(r.mission_name);
+  return missionExclude ? !selected : selected;
 }
 /* ---- 地图类型（场景）：服务端按 mission_hash 给 map_kind / map_alts ---- */
 function envBase(k){
@@ -2399,6 +2586,10 @@ function syncEnv(){
   if(!btn) return;
   const on=envSel.size>0;
   btn.classList.toggle('on', on);
+  btn.classList.toggle('exclude', envExclude);
+  const p=document.getElementById('epanel'); if(p) p.classList.toggle('exclude', envExclude);
+  const x=document.getElementById('eexclude');
+  if(x){ x.classList.toggle('on', envExclude); x.setAttribute('aria-pressed', String(envExclude)); }
   document.getElementById('ecount').textContent = on ? envSel.size : '';
 }
 function buildEnvPanel(){
@@ -2455,6 +2646,10 @@ function syncVar(){
   if(!btn) return;
   const on=varSel.size>0;
   btn.classList.toggle('on', on);
+  btn.classList.toggle('exclude', varExclude);
+  const p=document.getElementById('vpanel'); if(p) p.classList.toggle('exclude', varExclude);
+  const x=document.getElementById('vexclude');
+  if(x){ x.classList.toggle('on', varExclude); x.setAttribute('aria-pressed', String(varExclude)); }
   document.getElementById('vcount').textContent = on ? varSel.size : '';
 }
 let varSig='';
@@ -2551,10 +2746,17 @@ $('#mselectall').onclick=e=>{
   Object.keys(missionCounts()).forEach(n=>missionSel.add(n));
   buildMissionPanel(true); render();
 };
+$('#mexclude').onclick=e=>{
+  e.stopPropagation();
+  missionExclude=!missionExclude;
+  syncMission(); render();
+};
 $('#mclear').onclick=e=>{
   e.stopPropagation();
   missionSel.clear(); buildMissionPanel(true); render();
 };
+$('#eexclude').onclick=e=>{ e.stopPropagation(); envExclude=!envExclude; syncEnv(); render(); };
+$('#vexclude').onclick=e=>{ e.stopPropagation(); varExclude=!varExclude; syncVar(); render(); };
 document.addEventListener('click', e=>{
   const mdd=document.getElementById('mdd');
   if(mdd && !mdd.contains(e.target)) $('#mpanel').classList.remove('open');
@@ -2882,10 +3084,13 @@ function render(){
   if(selfSrc) selfRoom=selfSrc;
   let rows=rooms.slice();
   if(PRIVATE_ON) rows=rows.filter(r=>r.kind==='steam');      // 私服 = Steam 直连房（跨平台关）
+  if(crossMode==='only') rows=rows.filter(r=>r.crossplay==='0');       // 只看跨平台房（键 20 = 0）
+  else if(crossMode==='exclude') rows=rows.filter(r=>r.crossplay!=='0'); // 不看跨平台房
   if(chipOn('c-sos')) rows=rows.filter(r=>r.sos);
-  if(missionSel.size) rows=rows.filter(r=>r.mission_name && missionSel.has(r.mission_name));
-  if(envSel.size) rows=rows.filter(r=>(r.map_types||[]).some(k=>envSel.has(k)));
-  if(varSel.size) rows=rows.filter(r=>(r.variants||[]).some(k=>varSel.has(k)));
+  if(tagSel.size) rows=rows.filter(r=>{ const f=followId(r); const hit=!!(f && tagSel.has(tagOf(f))); return tagExclude ? !hit : hit; });
+  if(missionSel.size) rows=rows.filter(matchesMission);
+  if(envSel.size) rows=rows.filter(r=>{ const hit=(r.map_types||[]).some(k=>envSel.has(k)); return envExclude ? !hit : hit; });
+  if(varSel.size) rows=rows.filter(r=>{ const hit=(r.variants||[]).some(k=>varSel.has(k)); return varExclude ? !hit : hit; });
   const f=KEYVAL[sortKey]||KEYVAL.ping;
   rows.sort((a,b)=>{
     const x=f(a), y=f(b);
@@ -2915,6 +3120,7 @@ function render(){
     +'<th data-k="ping">'+T('th_ping')+arrow('ping')+'</th>'
     +'<th data-k="region">'+T('th_region')+arrow('region')+'</th>'
     +'<th data-k="host">'+T('th_host')+arrow('host')+'</th>'
+    +'<th>'+T('th_follow')+'</th>'
     +'<th data-k="sos">'+T('th_sos')+arrow('sos')+'</th>'
     +'<th data-k="age">'+T('th_age')+arrow('age')+'</th>'
     +'<th></th></tr></thead><tbody>';
@@ -2942,6 +3148,12 @@ function render(){
       +'<td>'+pingCell(r.ping)+'</td>'
       +'<td>'+(regs[r.region]||r.region||'—')+'</td>'
       +'<td class="host">'+(r.host_name||'—')+'</td>'
+      +'<td class="fcol">'+(function(){
+          const fid=followId(r); if(!fid) return '<span class="tag">—</span>';
+          const slot=tagOf(fid);
+          if(slot>=0) return '<span class="ftag" title="'+esc(FTAGS[slot]||'')+'">'+(slot+1)+'</span>';
+          return '<button class="fbtn" data-f="'+fid+'" data-n="'+esc(r.host_name||'')+'">'+T('follow')+'</button>';
+        })()+'</td>'
       +'<td>'+(r.sos?'<span class="sosb">SOS</span>':'')+'</td>'
       +'<td class="num">'+ago(r.age)+'</td>'
       +'<td>'+btn+'</td></tr>';
@@ -3032,6 +3244,185 @@ $('#attach').onclick=async()=>{
   }
 };
 initAttach();
+
+/* ---------- 关注（房主 id + 1-9 标签，本地 follows.json） ---------- */
+let FTAGS=new Array(9).fill(''), FIDS={}, tagSel=new Set();
+function followId(r){
+  // Steam 房主用 SteamID64；跨平台房主用 PlayFab 实体 id（前缀 e:），两者都稳定
+  if(!r) return '';
+  if(r.host) return String(r.host);
+  const p=r.platform||'';
+  if(r.host_entity && (p==='steam'||p==='pc')) return 'e:'+r.host_entity;
+  return '';
+}
+function applyFollows(d){
+  if(!d) return;
+  if(Array.isArray(d.tags)){ FTAGS=d.tags.slice(0,9); while(FTAGS.length<9) FTAGS.push(''); }
+  FIDS=(d.ids && typeof d.ids==='object')? d.ids : {};
+}
+async function initFollows(){
+  try{ applyFollows(await (await fetch('/api/follows')).json()); }catch(e){}
+  render(); buildFollowMenu();
+}
+async function postJSON(url,obj){
+  try{
+    const d=await (await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(obj)})).json();
+    if(d && d.ok){ applyFollows(d); render(); buildFollowMenu(); }
+    return d||{};
+  }catch(e){ return {}; }
+}
+function tagOf(id){ const v=FIDS[id]; return (v==null)? -1 : v; }
+
+/* 关注按钮 → 选标签 */
+let tagHost='';
+function openTagModal(id, name){
+  tagHost=id;
+  $('#ttitle').textContent=T('tag_title');
+  $('#tsub').textContent=(name||id)+' · '+id;
+  renderTagList();
+  $('#tmodal').classList.add('open');
+}
+function renderTagList(){
+  let h='';
+  for(let i=0;i<9;i++){
+    const nm=FTAGS[i]||'';
+    const cur=(tagOf(tagHost)===i);
+    h+='<div class="titem'+(nm?'':' empty')+(cur?' on':'')+'" data-slot="'+(i+1)+'">'
+      +'<span class="tnum">'+(i+1)+'</span>'
+      +'<span class="tname">'+(nm?esc(nm):T('tag_empty'))+'</span>'
+      +(nm?'<button class="tx" data-del="'+(i+1)+'">✕</button>':'')
+      +'</div>';
+  }
+  $('#tlist').innerHTML=h;
+  $('#tunfollow').style.display=(tagOf(tagHost)>=0)?'':'none';
+}
+function esc(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+$('#tlist').addEventListener('click',async e=>{
+  const del=e.target.closest?e.target.closest('[data-del]'):null;
+  if(del){
+    e.stopPropagation();
+    const slot=+del.getAttribute('data-del');
+    if(!confirm(T('tag_del_confirm').replace('{n}', slot+'. '+(FTAGS[slot-1]||'')))) return;
+    await postJSON('/api/tags',{slot:slot,name:''});
+    renderTagList(); return;
+  }
+  const it=e.target.closest?e.target.closest('.titem'):null;
+  if(!it) return;
+  const slot=+it.getAttribute('data-slot');
+  if(!FTAGS[slot-1]){
+    const nm=(prompt(T('tag_new_prompt'))||'').trim();
+    if(!nm) return;
+    await postJSON('/api/tags',{slot:slot,name:nm.slice(0,20)});
+  }
+  await postJSON('/api/follows',{id:tagHost,tag:slot});
+  $('#tmodal').classList.remove('open');
+});
+$('#tunfollow').onclick=async()=>{ await postJSON('/api/follows',{id:tagHost,on:0}); $('#tmodal').classList.remove('open'); };
+$('#tclose').onclick=()=>$('#tmodal').classList.remove('open');
+$('#tmodal').addEventListener('click',e=>{ if(e.target===$('#tmodal')) $('#tmodal').classList.remove('open'); });
+
+/* 关注列表 → 二级菜单（标签 + 打开文档） */
+function buildFollowMenu(){
+  let h='';
+  for(let i=0;i<9;i++){
+    const nm=FTAGS[i]||'';
+    if(!nm) continue;
+    const n=Object.keys(FIDS).filter(k=>FIDS[k]===i).length;
+    h+='<div class="fit'+(tagSel.has(i)?' on':'')+'" data-tag="'+i+'"><span class="fn">'+(i+1)+'</span>'
+      +'<span class="fname">'+esc(nm)+'</span><span class="fc">'+n+'</span></div>';
+  }
+  if(!h) h='<div class="fit" style="cursor:default;color:#8b97a8">'+T('tag_none')+'</div>';
+  $('#ftags').innerHTML=h;
+  $('#fclear').style.display = tagSel.size ? '' : 'none';
+  $('#followsbtn').classList.toggle('on', tagSel.size>0);
+  $('#followsbtn').classList.toggle('exclude', tagExclude);
+  $('#fpanel').classList.toggle('exclude', tagExclude);
+  const fx=$('#fexclude');
+  if(fx){ fx.classList.toggle('on', tagExclude); fx.setAttribute('aria-pressed', String(tagExclude)); }
+}
+$('#ftags').addEventListener('click',e=>{
+  const it=e.target.closest?e.target.closest('[data-tag]'):null;
+  if(!it) return;
+  const t=+it.getAttribute('data-tag');
+  if(tagSel.has(t)) tagSel.delete(t); else tagSel.add(t);   // 多选：可同时看几个标签
+  buildFollowMenu(); render();
+});
+$('#followsbtn').onclick=e=>{
+  e.stopPropagation();
+  const p=$('#fpanel');
+  if(p.classList.contains('open')) p.classList.remove('open');
+  else { closePanels && closePanels('fpanel'); p.classList.add('open'); }
+};
+$('#fclear').onclick=e=>{
+  e.preventDefault(); e.stopPropagation();
+  tagSel.clear(); buildFollowMenu(); render();
+};
+$('#fexclude').onclick=e=>{
+  e.preventDefault(); e.stopPropagation();
+  tagExclude=!tagExclude; buildFollowMenu(); render();
+};
+$('#fopen').onclick=async e=>{
+  e.preventDefault();
+  try{
+    const d=await (await fetch('/api/follows/open')).json();
+    if(!d.ok) alert(d.path || '');
+  }catch(err){}
+};
+document.addEventListener('click',e=>{
+  const p=$('#fpanel');
+  if(!p || !p.classList.contains('open')) return;
+  // 点标签会重建菜单，原节点已脱离文档；用 composedPath 判断是否还在菜单里
+  const path=e.composedPath?e.composedPath():[];
+  const inside=path.some(n=>n && n.id==='fdd');
+  if(!inside) p.classList.remove('open');
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest?e.target.closest('.fbtn'):null;
+  if(b){ e.preventDefault(); openTagModal(b.getAttribute('data-f'), b.getAttribute('data-n')||''); }
+});
+initFollows();
+
+/* ---------- 通用悬停提示 ---------- */
+const TIPBOX=$('#tipbox');
+let tipEl=null;
+function hideTip(){ if(tipEl){ tipEl=null; TIPBOX.style.display='none'; } }
+document.addEventListener('mouseover',e=>{
+  const el=e.target && e.target.closest ? e.target.closest('[data-tipkey]') : null;
+  if(!el || el===tipEl) return;
+  const txt=T(el.getAttribute('data-tipkey'));
+  if(!txt) return;
+  tipEl=el; TIPBOX.textContent=txt; TIPBOX.style.display='block';
+  const r=el.getBoundingClientRect(), tw=TIPBOX.offsetWidth, th=TIPBOX.offsetHeight;
+  let x=r.left+r.width/2-tw/2;
+  x=Math.max(8, Math.min(x, window.innerWidth-tw-8));
+  let y=r.bottom+8;
+  if(y+th>window.innerHeight-8) y=Math.max(8, r.top-th-8);
+  TIPBOX.style.left=Math.round(x)+'px'; TIPBOX.style.top=Math.round(y)+'px';
+});
+document.addEventListener('mouseout',e=>{
+  if(tipEl && (!e.relatedTarget || !tipEl.contains(e.relatedTarget))) hideTip();
+});
+document.addEventListener('click',hideTip,true);
+document.addEventListener('scroll',hideTip,true);
+
+/* ---------- 首次启动提示 ---------- */
+async function initFirstRun(){
+  try{
+    const d=await (await fetch('/api/firstrun')).json();
+    if(d && d.show) $('#fmodal').classList.add('open');
+  }catch(e){}
+}
+async function markFirstRun(){ try{ await fetch('/api/firstrun',{method:'POST'}); }catch(e){} }
+$('#fok').onclick=()=>{ $('#fmodal').classList.remove('open'); markFirstRun(); };
+$('#fattach').onclick=async()=>{
+  $('#fmodal').classList.remove('open'); markFirstRun();
+  try{
+    const d=await (await fetch('/api/attach')).json();
+    openAttachHelp(d.cmd || '');
+  }catch(e){ openAttachHelp(''); }
+};
+initFirstRun();
 $('#aargs').onchange=saveAttachArgs;
 $('#aargs').onblur=saveAttachArgs;
 
@@ -3042,7 +3433,7 @@ function filteredRooms(){
   let rows=rooms.slice();
   if(PRIVATE_ON) rows=rows.filter(r=>r.kind==='steam');
   if(chipOn('c-sos')) rows=rows.filter(r=>r.sos);
-  if(missionSel.size) rows=rows.filter(r=>r.mission_name && missionSel.has(r.mission_name));
+  if(missionSel.size) rows=rows.filter(matchesMission);
   if(envSel.size) rows=rows.filter(r=>(r.map_types||[]).some(k=>envSel.has(k)));
   if(varSel.size) rows=rows.filter(r=>(r.variants||[]).some(k=>varSel.has(k)));
   return rows;
@@ -3200,6 +3591,52 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 ok = False
             return self._send(200, json.dumps({"ok": ok}, ensure_ascii=False))
+        if u.path == "/api/firstrun":
+            try:
+                with open(os.path.join(HERE, FIRST_RUN_FILE), "w", encoding="utf-8") as fh:
+                    fh.write("1")
+            except Exception:
+                pass
+            return self._send(200, json.dumps({"ok": True}, ensure_ascii=False))
+        if u.path == "/api/follows":
+            # tag=1..9 关注到该标签；on=0 取消关注
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                hid = str(data.get("id") or "").strip()
+                if not _follow_ok(hid):
+                    raise ValueError("bad id")
+                d = follow_load()
+                if "on" in data and int(data.get("on") or 0) == 0:
+                    d["ids"].pop(hid, None)          # 明确取消关注
+                else:
+                    tag = int(data.get("tag") or 0)
+                    if not (1 <= tag <= 9):
+                        raise ValueError("bad tag")
+                    d["ids"][hid] = tag - 1
+                ok = follow_save(d)
+                return self._send(200, json.dumps(
+                    {"ok": ok, "tags": d["tags"], "ids": d["ids"]}, ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
+        if u.path == "/api/tags":
+            # slot=1..9，name 为空表示删除该标签（连同其中的关注）
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                slot = int(data.get("slot") or 0)
+                if not (1 <= slot <= 9):
+                    raise ValueError("bad slot")
+                name = str(data.get("name") or "").strip()[:20]
+                d = follow_load()
+                d["tags"][slot - 1] = name
+                if not name:
+                    d["ids"] = {k: v for k, v in d["ids"].items() if v != slot - 1}
+                ok = follow_save(d)
+                return self._send(200, json.dumps(
+                    {"ok": ok, "tags": d["tags"], "ids": d["ids"]}, ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
         if u.path == "/api/mission_name":
             # 给未识别的任务哈希起名；写 mission_names_custom.json，升级不覆盖
             try:
@@ -3324,6 +3761,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(d, ensure_ascii=False))
         if u.path == "/api/game_running":
             return self._send(200, json.dumps({"running": game_running()}, ensure_ascii=False))
+        if u.path == "/api/follows":
+            return self._send(200, json.dumps(follow_load(), ensure_ascii=False))
+        if u.path == "/api/follows/open":
+            path = os.path.join(HERE, FOLLOW_FILE)
+            if not os.path.exists(path):
+                follow_save([])
+            try:
+                os.startfile(path)
+                return self._send(200, json.dumps(
+                    {"ok": True, "path": path}, ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc), "path": path}, ensure_ascii=False))
+        if u.path == "/api/firstrun":
+            return self._send(200, json.dumps(
+                {"show": not os.path.exists(os.path.join(HERE, FIRST_RUN_FILE))},
+                ensure_ascii=False))
         if u.path == "/api/attach":
             on = q.get("on", [None])[0]
             args = q.get("args", [None])[0]
@@ -3376,6 +3830,58 @@ UPGRADE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 
+def _follow_ok(x):
+    """关注键：纯数字 = SteamID64；e:十六进制 = 跨平台 PlayFab 实体 id。"""
+    import re as _re
+    return bool(_re.match(r"^(\d{5,}|e:[0-9A-Fa-f]{6,})$", x or ""))
+
+
+def follow_load():
+    """{"tags": [9 个名称], "ids": {"<SteamID 或 e:实体>": 0..8}}。"""
+    empty = {"tags": [""] * 9, "ids": {}}
+    try:
+        with open(os.path.join(HERE, FOLLOW_FILE), "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+    except Exception:
+        return empty
+    if not isinstance(d, dict):
+        return empty
+    raw_ids = d.get("ids")
+    if isinstance(raw_ids, list):                 # 旧格式：只存 id 列表
+        tags = [""] * 9
+        tags[0] = "默认"
+        ids = {}
+        for x in raw_ids:
+            if _follow_ok(str(x)):
+                ids[str(x)] = 0
+        return {"tags": tags, "ids": ids}
+    tags = [("" if t is None else str(t)) for t in (d.get("tags") or [])][:9]
+    tags += [""] * (9 - len(tags))
+    ids = {}
+    for k, v in (raw_ids or {}).items():
+        if not _follow_ok(str(k)):
+            continue
+        try:
+            slot = int(v)
+        except Exception:
+            continue
+        if 0 <= slot < 9:
+            ids[str(k)] = slot
+    return {"tags": tags, "ids": ids}
+
+
+def follow_save(d):
+    try:
+        path = os.path.join(HERE, FOLLOW_FILE)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
 def preset_load():
     try:
         with open(os.path.join(HERE, PRESET_FILE), "r", encoding="utf-8") as fh:
@@ -3414,7 +3920,7 @@ def direct_update_url():
 
 PKG_EXT = (".exe", ".json", ".txt", ".md")
 # 这些是用户自己的东西，更新包一律不覆盖
-PKG_DENY = {"preset.json", "update_url.txt", "hotkey.log",
+PKG_DENY = {"preset.json", "update_url.txt", "hotkey.log", "follows.json",
             "startup_error.log", "join_fail.log", "mission_names_custom.json"}
 
 
@@ -3563,6 +4069,8 @@ DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
 BS = chr(92)
 ATTACH_FILE = "attach_game.txt"          # 旧版守护进程的开关，仅用于清理
 ATTACH_ARGS_FILE = "attach_args.txt"     # 附加启动参数
+FOLLOW_FILE = "follows.json"             # 关注的房主 SteamID
+FIRST_RUN_FILE = "firstrun.txt"          # 首次启动提示
 LAUNCH_OPT_KEY = "LaunchOptions"
 CMD_PREFIX = "cmd" + " /c start " + chr(34) + chr(34) + " "
 

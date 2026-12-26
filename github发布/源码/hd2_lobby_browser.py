@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 35
+VERSION = 36
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -434,11 +434,13 @@ I18N = {
         "attach_args_tip": "可留空。填了会拼在 %command% 后面传给游戏，例如 +connect_lobby -1（跳过开场动画）。",
         "rand_btn": "随机加入",
         "rand_title": "随机加入",
-        "rand_desc": "按照当前已筛选的大厅列表加入房间：优先建立时间短、延迟低、人数少的。",
+        "rand_desc": "按照当前已筛选的大厅列表加入房间：优先建立时间短、延迟低、人数少的；最短滑到最前 = 只看正在配装的房。",
         "rand_min": "最短",
         "rand_max": "最长",
         "rand_unit": "分钟",
         "rand_tip": "推荐设置建立时间为 1–15 分钟；建立时间越长，越容易进入已经结束战斗的房间。",
+        "rand_loadout": "正在配装",
+        "rand_tip_loadout": "正在配装：房主已选好任务、还没开始任务（正在选装备 / 落点），进去就是完整一局。",
         "rand_go": "加入",
         "rand_cancel": "取消",
         "rand_count": "符合条件：{n} 个房间",
@@ -544,6 +546,8 @@ I18N = {
         "empty": "没有符合条件的房间，放宽筛选或换个星球",
         "loading": "正在查询…",
         "ago_s": " 秒前", "ago_m": " 分钟前", "ago_h": " 小时前",
+        "loadout": "正在配装",
+        "loadout_tip": "房主已选好任务，正在选武器装备 / 落点，任务还没开始；此时加入就是完整一局",
         "tip_delay": "由于 steam 端和箭头服务器之间有延迟，刷新后请等 4–5 秒再点「加入」，避免进错房间",
         "note": "延迟 = 本机到该房间所在区域 Steam 中继的实测值（不是到房主）。",
         "note_scan": "按勾选条件扫了 {n} 个星球、抓到 {got} 个房间，符合条件 {kept} 个。",
@@ -617,11 +621,13 @@ I18N = {
         "attach_args_tip": "Optional. Appended after %command% and passed to the game, e.g. +connect_lobby -1 (skip intro).",
         "rand_btn": "Random join",
         "rand_title": "Random join",
-        "rand_desc": "Joins a lobby from the currently filtered list, preferring recently created, low-ping, low-population rooms.",
+        "rand_desc": "Joins a lobby from the currently filtered list, preferring recently created, low-ping, low-population rooms. Slide Min to the far left to target lobbies still in loadout.",
         "rand_min": "Min",
         "rand_max": "Max",
         "rand_unit": "min",
         "rand_tip": "1–15 minutes is recommended; older lobbies are more likely to be already finished.",
+        "rand_loadout": "Loadout",
+        "rand_tip_loadout": "Loadout: the host has picked a mission but hasn't started it yet (choosing weapons / drop point) — you get a full run.",
         "rand_go": "Join",
         "rand_cancel": "Cancel",
         "rand_count": "Matching: {n} rooms",
@@ -727,6 +733,8 @@ I18N = {
         "empty": "No lobby matches — relax the filters or pick a planet",
         "loading": "Searching…",
         "ago_s": "s ago", "ago_m": "m ago", "ago_h": "h ago",
+        "loadout": "Loadout",
+        "loadout_tip": "The host has picked a mission and is still choosing weapons / drop point — the mission has not started yet; joining now gives you a full run",
         "tip_delay": "Steam and Arrowhead servers sync with a delay — wait 4–5 seconds after refreshing before clicking Join.",
         "note": "Ping = measured from this PC to the Steam relay of that lobby's region (not to the host).",
         "note_scan": "Scanned {n} planet(s) per your filters, {got} lobbies found, {kept} matched.",
@@ -1432,6 +1440,13 @@ class SteamLobbies:
             age = now - int(created)
             if age < 0 or age > 172800:
                 age = None
+        # 正在配装：房主已选好任务（键 17 难度 > 0），任务还没开始（键 18 为 0）。
+        # 实测状态机（2026-12-26 轮询 16 轮 / 1000+ 样本，零误判）：
+        #   键5=1 键6=0 键17=0 键18=0 → 船内未选任务
+        #   键5=1 键6=1 键17>0 键18=0 → 船内已选任务，正在选装备（配装）
+        #   键5=3       键17>0 键18=0 → 已出发，正在选落点（空投）
+        #   键5=2/4/5   键17>0 键18有值 → 任务进行中（键18 = 任务开始时间）
+        loadout = created in ("", "0") and diff17 > 0
         crossplay = self._data(lid, b"20")
         platform, host_entity = "", ""
         if crossplay == "1":
@@ -1478,6 +1493,7 @@ class SteamLobbies:
             "members": s.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(mm, lid),
             "limit": s.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit(mm, lid),
             "age": age,
+            "loadout": loadout,
         }
 
     def join_url(self, lobby, host=""):
@@ -1832,6 +1848,13 @@ th:last-child,td:last-child{width:1%;text-align:right;white-space:nowrap}
 .sosb{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:800;
   letter-spacing:.5px;color:#1a1010;background:linear-gradient(180deg,#ffb4a2,#ff6b57);
   box-shadow:0 0 12px rgba(255,110,90,.45)}
+.ldb{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;
+  color:#0f2a1c;background:linear-gradient(180deg,#a8f0c8,#4fd08e);
+  box-shadow:0 0 10px rgba(79,208,142,.35);white-space:nowrap}
+#rminld{display:none;padding:1px 8px;border-radius:9px;font-size:12.5px;font-weight:700;
+  color:#0f2a1c;background:linear-gradient(180deg,#a8f0c8,#4fd08e)}
+.rng input[type=range]:disabled{opacity:.35}
+.rngvals input:disabled{opacity:.45}
 .pvb{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;white-space:nowrap}
 .pv-pub{background:#23402f;color:#a6e6b6}.pv-fri{background:#47401f;color:#f0dda0}
 .pv-pri{background:#5a3636;color:#ffc2b2}.pv-unk{background:#2c3746;color:#a3aebe}
@@ -2206,17 +2229,18 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <p class="mnote" style="display:block" data-i18n="rand_desc">按照当前已筛选的大厅列表加入房间：优先建立时间短、延迟低、人数少的。</p>
     <div class="rng">
       <div class="rngtrack"><i id="rngfill"></i></div>
-      <input type="range" id="rmin" min="0" max="60" step="1" value="1">
+      <input type="range" id="rmin" min="-1" max="60" step="1" value="1">
       <input type="range" id="rmax" min="0" max="60" step="1" value="15">
     </div>
     <div class="rngvals">
       <label><span data-i18n="rand_min">最短</span>
-        <input type="number" id="rminv" min="0" max="60" step="1" value="1"> <span data-i18n="rand_unit">分钟</span></label>
+        <input type="number" id="rminv" min="-1" max="60" step="1" value="1"><span id="rminunit"> <span data-i18n="rand_unit">分钟</span></span>
+        <span id="rminld" data-i18n="rand_loadout">正在配装</span></label>
       <label><span data-i18n="rand_max">最长</span>
         <input type="number" id="rmaxv" min="0" max="60" step="1" value="15"> <span data-i18n="rand_unit">分钟</span></label>
       <span class="rngcnt" id="rngcnt"></span>
     </div>
-    <p class="mnote" style="display:block" data-i18n="rand_tip">推荐设置建立时间为 1–15 分钟；建立时间越长，越容易进入已经结束战斗的房间。</p>
+    <p class="mnote" style="display:block" id="rtip" data-i18n="rand_tip">推荐设置建立时间为 1–15 分钟；建立时间越长，越容易进入已经结束战斗的房间。</p>
     <div class="mfoot">
       <button id="rcancel" data-i18n="rand_cancel">取消</button>
       <button class="primary" id="rgo" data-i18n="rand_go">加入</button>
@@ -3044,7 +3068,7 @@ function pvCls(v){ return v===0?'pv-pub':(v===1?'pv-fri':(v===2?'pv-pri':'pv-unk
 const KEYVAL={
   planet:r=>r.planet, sos:r=>(r.sos?0:1), mission:r=>(missionLabel(r.mission_name)||r.mission_hash||'zzz'), privacy:r=>(r.privacy==null?9:r.privacy), front:r=>r.faction||'zzz', diff:r=>r.diff, members:r=>r.members,
   ping:r=>(r.ping==null?9999:r.ping), region:r=>(REGION_RANK[r.region]||9),
-  age:r=>(r.age==null?-1:r.age), host:r=>(r.host_name||'zzz'),
+  age:r=>(r.loadout?-2:(r.age==null?-1:r.age)), host:r=>(r.host_name||'zzz'),
   platform:r=>({steam:0,psn:1,xbox:2}[r.platform]||9)
 };
 function osCell(r){
@@ -3155,7 +3179,7 @@ function render(){
           return '<button class="fbtn" data-f="'+fid+'" data-n="'+esc(r.host_name||'')+'">'+T('follow')+'</button>';
         })()+'</td>'
       +'<td>'+(r.sos?'<span class="sosb">SOS</span>':'')+'</td>'
-      +'<td class="num">'+ago(r.age)+'</td>'
+      +'<td class="num">'+(r.loadout?'<span class="ldb" title="'+esc(T('loadout_tip'))+'">'+esc(T('loadout'))+'</span>':ago(r.age))+'</td>'
       +'<td>'+btn+'</td></tr>';
   });
   $('#list').innerHTML=h+'</tbody></table>';
@@ -3439,18 +3463,24 @@ function filteredRooms(){
   return rows;
 }
 function randPool(){
+  // randMin = -1：时间轴最前面那一档 = 正在配装（房主已选任务、还没开始，键18=0）
+  if(randMin<0) return filteredRooms().filter(r=>r.lobby!==selfLobby && r.loadout);
   const lo=randMin*60, hi=randMax*60;
   return filteredRooms().filter(r=>r.lobby!==selfLobby && r.age!=null && r.age>=lo && r.age<=hi);
 }
 function randSync(){
-  randMin=Math.max(0,Math.min(60,Math.round(Number(randMin)||0)));
+  randMin=Math.max(-1,Math.min(60,Math.round(Number(randMin)||0)));
   randMax=Math.max(0,Math.min(60,Math.round(Number(randMax)||0)));
   if(randMin>randMax){ const t=randMin; randMin=randMax; randMax=t; }
+  const ld = randMin<0;
   if($('#rmin')) $('#rmin').value=randMin;
-  if($('#rmax')) $('#rmax').value=randMax;
-  if($('#rminv') && document.activeElement!==$('#rminv')) $('#rminv').value=randMin;
-  if($('#rmaxv') && document.activeElement!==$('#rmaxv')) $('#rmaxv').value=randMax;
-  const a=randMin/60*100, b=randMax/60*100;
+  if($('#rmax')){ $('#rmax').value=randMax; $('#rmax').disabled=ld; }
+  if($('#rminv')){ $('#rminv').style.display=ld?'none':''; if(!ld && document.activeElement!==$('#rminv')) $('#rminv').value=randMin; }
+  if($('#rminunit')) $('#rminunit').style.display=ld?'none':'';
+  if($('#rminld')) $('#rminld').style.display=ld?'inline-block':'none';
+  if($('#rmaxv')){ $('#rmaxv').disabled=ld; if(document.activeElement!==$('#rmaxv')) $('#rmaxv').value=randMax; }
+  if($('#rtip')) $('#rtip').textContent=T(ld?'rand_tip_loadout':'rand_tip');
+  const a=ld?0:randMin/60*100, b=ld?100:randMax/60*100;
   if($('#rngfill')){ $('#rngfill').style.left=a+'%'; $('#rngfill').style.width=Math.max(0,b-a)+'%'; }
   const n=randPool().length;
   if($('#rngcnt')) $('#rngcnt').textContent=T('rand_count').replace('{n}', n);
@@ -3459,14 +3489,17 @@ function randSync(){
 function randPick(){
   const pool=randPool();
   if(!pool.length) return null;
-  // 先取建立时间最短的一批（30 秒内算同一批），再按 延迟 → 人数 挑
-  const minAge=Math.min.apply(null, pool.map(r=>r.age));
-  const near=pool.filter(r=>r.age<=minAge+30);
-  near.sort((a,b)=>{
+  const byPing=(a,b)=>{
     const pa=(a.ping==null?250:a.ping), pb=(b.ping==null?250:b.ping);
     if(pa!==pb) return pa-pb;
     return (a.members||0)-(b.members||0);
-  });
+  };
+  // 正在配装：没有建立时间可比，全部同批 → 直接按 延迟 → 人数 挑
+  if(randMin<0) return pool.slice().sort(byPing)[0];
+  // 先取建立时间最短的一批（30 秒内算同一批），再按 延迟 → 人数 挑
+  const minAge=Math.min.apply(null, pool.map(r=>r.age));
+  const near=pool.filter(r=>r.age<=minAge+30);
+  near.sort(byPing);
   return near[0];
 }
 $('#randjoin').onclick=()=>{ randSync(); $('#rmodal').classList.add('open'); };
@@ -3502,7 +3535,7 @@ document.addEventListener('click',e=>{ if(!document.getElementById('pdd').contai
 $('#lang').onclick=()=>{
   LANG = LANG==='zh'?'en':'zh';
   localStorage.setItem('hd2lb_lang', LANG);
-  applyI18n(); buildChips(); fillPlanets(); updateDBtn(); render();
+  applyI18n(); buildChips(); fillPlanets(); updateDBtn(); render(); randSync();
   paintVersion(VER);
 };
 applyI18n(); buildChips(); fillPlanets(); updateDBtn(); render();

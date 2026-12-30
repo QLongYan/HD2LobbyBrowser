@@ -1,8 +1,8 @@
 # GitHub Actions：自动打包 + 发布（点一下就行）
 #
 # 用法：仓库 → Actions → Build and Release → Run workflow → 直接点 Run
-#      版本号可留空（自动 = 当前最新版 +1），也可以手动填 22
-#      约 2 分钟生成 Release v22，附件为 exe + 整包 zip
+#      版本号可留空（自动 = 当前最新版 +1），也可以手动填 31
+#      约 2 分钟生成 Release，附件为 exe + 整包 zip（exe + 使用说明，两个文件）
 #
 # 位置必须是：仓库根目录/.github/workflows/release.yml
 
@@ -79,6 +79,7 @@ jobs:
           VER: ${{ steps.ver.outputs.value }}
         run: |
           pyinstaller --noconfirm --onefile --noconsole --name HD2LobbyBrowser `
+            --icon "源码/app.ico" `
             --add-data "源码/planets.json;." `
             --add-data "源码/planets_zh.json;." `
             --add-data "源码/sectors_zh.json;." `
@@ -88,6 +89,8 @@ jobs:
             --add-data "源码/sdr_pops.json;." `
             --add-data "源码/env_types.json;." `
             --add-data "源码/variant_types.json;." `
+            --add-data "源码/planet_effects.json;." `
+            --add-data "源码/planet_weather.json;." `
             --collect-all webview --collect-all clr_loader --collect-all pythonnet `
             --hidden-import webview.platforms.edgechromium "源码/hd2lobby_app.py"
           if (!(Test-Path "dist/HD2LobbyBrowser.exe")) { throw "打包失败：没生成 exe" }
@@ -96,7 +99,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "dist/HD2LobbyBrowser.exe" "$stage/HD2LobbyBrowser.exe" -Force
           Copy-Item "使用说明.txt" "$stage/使用说明.txt" -Force
-          Copy-Item "update_url.txt" "$stage/update_url.txt" -Force
 
           Copy-Item "$stage/HD2LobbyBrowser.exe" "$env:GITHUB_WORKSPACE/HD2LobbyBrowser.exe" -Force
           $zip = "$env:GITHUB_WORKSPACE/HD2LobbyBrowser-V$env:VER.zip"

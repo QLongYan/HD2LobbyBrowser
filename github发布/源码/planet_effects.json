@@ -1,0 +1,971 @@
+{
+ "source": "helldivers-2/json planetEffects.json + 官方 GalacticWarEffects 分类 + 游戏内截图校正（2026-12-28 修订6）；hazards 来自社区 planets environmentals",
+ "effects": {
+  "1127": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 500KG BOMB",
+   "zh": "额外战备：飞鹰 500kg 炸弹",
+   "desc": "High Command has authorized the temporary addition of the Eagle 500kg Bomb Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 500kg 炸弹」战备（不占战备栏位，可直接调用）。"
+  },
+  "1128": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 500KG BOMB",
+   "zh": "额外战备：飞鹰 500kg 炸弹",
+   "desc": "High Command has authorized the temporary addition of the Eagle 500kg Bomb Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 500kg 炸弹」战备（不占战备栏位，可直接调用）。"
+  },
+  "1129": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: SH-32 SHIELD GENERATOR PACK",
+   "zh": "额外战备：SH-32 护盾生成背包",
+   "desc": "High Command has authorized the temporary addition of the SH-32 Shield Generator Pack Stratagem to all Helldiver loadout",
+   "desc_zh": "额外战备：任务期间全员免费获得「SH-32 护盾生成背包」战备（不占战备栏位，可直接调用）。"
+  },
+  "1130": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: A/ARC-3 TESLA TOWER",
+   "zh": "额外战备：A/ARC-3 特斯拉塔",
+   "desc": "High Command has authorized the temporary addition of the A/ARC-3 Tesla Tower Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「A/ARC-3 特斯拉塔」战备（不占战备栏位，可直接调用）。"
+  },
+  "1133": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: A/M-12 MORTAR SENTRY",
+   "zh": "额外战备：A/M-12 迫击炮哨戒炮",
+   "desc": "High Command has authorized the temporary addition of the A/M-12 Mortar Sentry Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「A/M-12 迫击炮哨戒炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1137": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: RS-422 RAILGUN",
+   "zh": "额外战备：RS-422 磁轨炮",
+   "desc": "High Command has authorized the temporary addition of the RS-422 Railgun Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「RS-422 磁轨炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1139": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE NAPALM AIRSTRIKE",
+   "zh": "额外战备：飞鹰凝固汽油弹空袭",
+   "desc": "High Command has authorized the temporary addition of the Eagle Napalm Airstrike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰凝固汽油弹空袭」战备（不占战备栏位，可直接调用）。"
+  },
+  "1142": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 500KG BOMB",
+   "zh": "额外战备：飞鹰 500kg 炸弹",
+   "desc": "High Command has authorized the temporary addition of the Eagle 500kg Bomb Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 500kg 炸弹」战备（不占战备栏位，可直接调用）。"
+  },
+  "1143": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MG-43 MACHINE GUN",
+   "zh": "额外战备：MG-43 机枪",
+   "desc": "High Command has authorized the temporary addition of the MG-43 Machine Gun Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MG-43 机枪」战备（不占战备栏位，可直接调用）。"
+  },
+  "1145": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL LASER",
+   "zh": "额外战备：轨道激光",
+   "desc": "High Command has authorized the temporary addition of the Orbital Laser Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道激光」战备（不占战备栏位，可直接调用）。"
+  },
+  "1147": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL EMS STRIKE",
+   "zh": "额外战备：轨道电磁脉冲攻击",
+   "desc": "High Command has authorized the temporary addition of the Orbital EMS Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道电磁脉冲攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1148": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EXO-45 PATRIOT EXOSUIT",
+   "zh": "额外战备：EXO-45 爱国者机甲",
+   "desc": "High Command has authorized the temporary addition of the EXO-45 Patriot Exosuit Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「EXO-45 爱国者机甲」战备（不占战备栏位，可直接调用）。"
+  },
+  "1149": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: LIFT-850 JUMP PACK",
+   "zh": "额外战备：LIFT-850 跳跃背包",
+   "desc": "High Command has authorized the temporary addition of the LIFT-850 Jump Pack Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「LIFT-850 跳跃背包」战备（不占战备栏位，可直接调用）。"
+  },
+  "1150": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: B-1 SUPPLY PACK",
+   "zh": "额外战备：B-1 补给背包",
+   "desc": "High Command has authorized the temporary addition of the B-1 Supply Pack Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「B-1 补给背包」战备（不占战备栏位，可直接调用）。"
+  },
+  "1152": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: APW-1 ANTI-MATERIEL RIFLE",
+   "zh": "额外战备：APW-1 反器材步枪",
+   "desc": "High Command has authorized the temporary addition of the APW-1 Anti-Materiel Rifle Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「APW-1 反器材步枪」战备（不占战备栏位，可直接调用）。"
+  },
+  "1153": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: RS-422 RAILGUN",
+   "zh": "额外战备：RS-422 磁轨炮",
+   "desc": "High Command has authorized the temporary addition of the RS-422 Railgun Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「RS-422 磁轨炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1154": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL RAILCANNON STRIKE",
+   "zh": "额外战备：轨道磁轨炮打击",
+   "desc": "High Command has authorized the temporary addition of the Orbital Railcannon Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道磁轨炮打击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1155": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: AC-8 AUTOCANNON",
+   "zh": "额外战备：AC-8 机炮",
+   "desc": "High Command has authorized the temporary addition of the AC-8 Autocannon Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「AC-8 机炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1156": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 110MM ROCKET PODS",
+   "zh": "额外战备：飞鹰 110mm 火箭弹荚舱",
+   "desc": "High Command has authorized the temporary addition of the Eagle 110mm Rocket Pods Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 110mm 火箭弹荚舱」战备（不占战备栏位，可直接调用）。"
+  },
+  "1160": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL EMS STRIKE",
+   "zh": "额外战备：轨道电磁脉冲攻击",
+   "desc": "High Command has authorized the temporary addition of the Orbital EMS Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道电磁脉冲攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1161": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE NAPALM AIRSTRIKE",
+   "zh": "额外战备：飞鹰凝固汽油弹空袭",
+   "desc": "High Command has authorized the temporary addition of the Eagle Napalm Airstrike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰凝固汽油弹空袭」战备（不占战备栏位，可直接调用）。"
+  },
+  "1162": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EXO-45 PATRIOT EXOSUIT",
+   "zh": "额外战备：EXO-45 爱国者机甲",
+   "desc": "High Command has authorized the temporary addition of the EXO-45 Patriot Exosuit Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「EXO-45 爱国者机甲」战备（不占战备栏位，可直接调用）。"
+  },
+  "1163": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 110MM ROCKET PODS",
+   "zh": "额外战备：飞鹰 110mm 火箭弹荚舱",
+   "desc": "High Command has authorized the temporary addition of the Eagle 110mm Rocket Pods Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 110mm 火箭弹荚舱」战备（不占战备栏位，可直接调用）。"
+  },
+  "1165": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: LIFT-850 JUMP PACK",
+   "zh": "额外战备：LIFT-850 跳跃背包",
+   "desc": "High Command has authorized the temporary addition of the LIFT-850 Jump Pack Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「LIFT-850 跳跃背包」战备（不占战备栏位，可直接调用）。"
+  },
+  "1166": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE 500KG BOMB",
+   "zh": "额外战备：飞鹰 500kg 炸弹",
+   "desc": "High Command has authorized the temporary addition of the Eagle 500kg Bomb Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰 500kg 炸弹」战备（不占战备栏位，可直接调用）。"
+  },
+  "1167": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: FLAM-40 FLAMETHROWER",
+   "zh": "额外战备：FLAM-40 火焰喷射器",
+   "desc": "High Command has authorized the temporary addition of the FLAM-40 Flamethrower Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「FLAM-40 火焰喷射器」战备（不占战备栏位，可直接调用）。"
+  },
+  "1168": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: LAS-98 LASER CANNON",
+   "zh": "额外战备：LAS-98 激光大炮",
+   "desc": "High Command has authorized the temporary addition of the LAS-98 Laser Cannon Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「LAS-98 激光大炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1169": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAT-17 EXPENDABLE ANTI-TANK",
+   "zh": "额外战备：EAT-17 一次性反坦克",
+   "desc": "High Command has authorized the temporary addition of the EAT-17 Expendable Anti-Tank Stratagem to all Helldiver loadout",
+   "desc_zh": "额外战备：任务期间全员免费获得「EAT-17 一次性反坦克」战备（不占战备栏位，可直接调用）。"
+  },
+  "1170": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: RL-77 AIRBURST ROCKET LAUNCHER",
+   "zh": "额外战备：RL-77 空爆火箭发射器",
+   "desc": "High Command has authorized the temporary addition of the RL-77 Airburst Rocket Launcher Stratagem to all Helldiver load",
+   "desc_zh": "额外战备：任务期间全员免费获得「RL-77 空爆火箭发射器」战备（不占战备栏位，可直接调用）。"
+  },
+  "1171": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-17 ANTI-TANK MINES",
+   "zh": "额外战备：MD-17 反坦克雷",
+   "desc": "High Command has authorized the temporary addition of the MD-17 Anti-Tank Mines Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-17 反坦克雷」战备（不占战备栏位，可直接调用）。"
+  },
+  "1172": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL GAS STRIKE",
+   "zh": "额外战备：轨道毒气攻击",
+   "desc": "High Command has authorized the temporary addition of the Orbital Gas Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道毒气攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1173": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EXO-49 EMANCIPATOR EXOSUIT",
+   "zh": "额外战备：EXO-49 解放者机甲",
+   "desc": "High Command has authorized the temporary addition of the EXO-49 Emancipator Exosuit Stratagem to all Helldiver loadouts",
+   "desc_zh": "额外战备：任务期间全员免费获得「EXO-49 解放者机甲」战备（不占战备栏位，可直接调用）。"
+  },
+  "1174": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: A/M-12 MORTAR SENTRY",
+   "zh": "额外战备：A/M-12 迫击炮哨戒炮",
+   "desc": "High Command has authorized the temporary addition of the A/M-12 Mortar Sentry Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「A/M-12 迫击炮哨戒炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1175": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: A/G-16 GATLING SENTRY",
+   "zh": "额外战备：A/G-16 加特林哨戒炮",
+   "desc": "High Command has authorized the temporary addition of the A/G-16 Gatling Sentry Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「A/G-16 加特林哨戒炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1179": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: AC-8 AUTOCANNON",
+   "zh": "额外战备：AC-8 机炮",
+   "desc": "High Command has authorized the temporary addition of the AC-8 Autocannon Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「AC-8 机炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1181": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MLS-4X COMMANDO",
+   "zh": "额外战备：MLS-4X 突击队",
+   "desc": "High Command has authorized the temporary addition of the MLS-4X Commando Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MLS-4X 突击队」战备（不占战备栏位，可直接调用）。"
+  },
+  "1184": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-I4 INCENDIARY MINES",
+   "zh": "额外战备：MD-I4 燃烧雷",
+   "desc": "High Command has authorized the temporary addition of the MD-I4 Incendiary Mines Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-I4 燃烧雷」战备（不占战备栏位，可直接调用）。"
+  },
+  "1185": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-6 ANTI-PERSONNEL MINEFIELD",
+   "zh": "额外战备：MD-6 反步兵雷区",
+   "desc": "High Command has authorized the temporary addition of the MD-6 Anti-Personnel Minefield Stratagem to all Helldiver loado",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-6 反步兵雷区」战备（不占战备栏位，可直接调用）。"
+  },
+  "1194": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL NAPALM BARRAGE",
+   "zh": "额外战备：轨道凝固汽油弹弹幕",
+   "desc": "High Command has authorized the temporary addition of the Orbital Napalm Barrage Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道凝固汽油弹弹幕」战备（不占战备栏位，可直接调用）。"
+  },
+  "1200": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: A/ARC-3 TESLA TOWER",
+   "zh": "额外战备：A/ARC-3 特斯拉塔",
+   "desc": "High Command has authorized the temporary addition of the A/ARC-3 Tesla Tower Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「A/ARC-3 特斯拉塔」战备（不占战备栏位，可直接调用）。"
+  },
+  "1207": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: E/MG-101 HMG EMPLACEMENT",
+   "zh": "额外战备：E/MG-101 重机枪炮台",
+   "desc": "High Command has authorized the temporary addition of the E/MG-101 HMG Emplacement Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「E/MG-101 重机枪炮台」战备（不占战备栏位，可直接调用）。"
+  },
+  "1209": {
+   "kind": "dss",
+   "en": "EAGLE STORM",
+   "zh": "DSS 飞鹰风暴",
+   "desc": "DSS：任务中自动派飞鹰扫射",
+   "desc_zh": "民主空间站（DSS）效果：任务期间自动派出飞鹰战机对地面敌人进行扫射支援。"
+  },
+  "1210": {
+   "kind": "dss",
+   "en": "ORBITAL BLOCKADE",
+   "zh": "DSS 轨道封锁",
+   "desc": "DSS：全员自动获得「绝地弹舱优化」",
+   "desc_zh": "民主空间站（DSS）效果：全员自动获得「绝地弹舱优化」，可携带更多弹药。"
+  },
+  "1211": {
+   "kind": "dss",
+   "en": "PLANETARY BOMBARDMENT",
+   "zh": "DSS 行星轰炸",
+   "desc": "DSS：轨道炮台全图持续轰炸",
+   "desc_zh": "民主空间站（DSS）效果：轨道炮台对任务区域进行持续轰炸。"
+  },
+  "1214": {
+   "kind": "dss",
+   "en": "BOMBARDMENT LIBERATION BOOST",
+   "zh": "DSS 轰炸解放加速",
+   "desc": "DSS：解放进度 +150%",
+   "desc_zh": "民主空间站（DSS）效果：该星球的解放进度提升 150%。"
+  },
+  "1226": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: FAF-14 SPEAR",
+   "zh": "额外战备：FAF-14 长矛",
+   "desc": "High Command has authorized the temporary addition of the FAF-14 Spear Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「FAF-14 长矛」战备（不占战备栏位，可直接调用）。"
+  },
+  "1227": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MG-43 MACHINE GUN",
+   "zh": "额外战备：MG-43 机枪",
+   "desc": "High Command has authorized the temporary addition of the MG-43 Machine Gun Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MG-43 机枪」战备（不占战备栏位，可直接调用）。"
+  },
+  "1231": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-8 GAS MINES",
+   "zh": "额外战备：MD-8 毒气雷",
+   "desc": "High Command has authorized the temporary addition of the MD-8 Gas Mines Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-8 毒气雷」战备（不占战备栏位，可直接调用）。"
+  },
+  "1233": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: STA-X3 W.A.S.P. LAUNCHER",
+   "zh": "额外战备：STA-X3 黄蜂发射器",
+   "desc": "High Command has authorized the temporary addition of the StA-X3 W.A.S.P. Launcher Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「STA-X3 黄蜂发射器」战备（不占战备栏位，可直接调用）。"
+  },
+  "1235": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-17 ANTI-TANK MINES",
+   "zh": "额外战备：MD-17 反坦克雷",
+   "desc": "High Command has authorized the temporary addition of the MD-17 Anti-Tank Mines Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-17 反坦克雷」战备（不占战备栏位，可直接调用）。"
+  },
+  "1237": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL 380MM HE BARRAGE",
+   "zh": "额外战备：轨道 380mm HE 弹幕",
+   "desc": "High Command has authorized the temporary addition of the Orbital 380mm HE Barrage Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道 380mm HE 弹幕」战备（不占战备栏位，可直接调用）。"
+  },
+  "1238": {
+   "kind": "dss",
+   "en": "OPERATIONAL SUPPORT",
+   "zh": "DSS 行动支援",
+   "desc": "DSS：附近星球解放进度小幅提升",
+   "desc_zh": "民主空间站（DSS）效果：附近星球的解放进度小幅提升。"
+  },
+  "1247": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MD-8 GAS MINES",
+   "zh": "额外战备：MD-8 毒气雷",
+   "desc": "High Command has authorized the temporary addition of the MD-8 Gas Mines Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MD-8 毒气雷」战备（不占战备栏位，可直接调用）。"
+  },
+  "1254": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: MG-206 HEAVY MACHINE GUN",
+   "zh": "额外战备：MG-206 重机枪",
+   "desc": "High Command has authorized the temporary addition of the MG-206 Heavy Machine Gun Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「MG-206 重机枪」战备（不占战备栏位，可直接调用）。"
+  },
+  "1256": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: E/GL-21 GRENADIER BATTLEMENT",
+   "zh": "额外战备：E/GL-21 榴弹炮台",
+   "desc": "High Command has authorized the temporary addition of the E/GL-21 Grenadier Battlement Stratagem to all Helldiver loadou",
+   "desc_zh": "额外战备：任务期间全员免费获得「E/GL-21 榴弹炮台」战备（不占战备栏位，可直接调用）。"
+  },
+  "1261": {
+   "kind": "dss",
+   "en": "EXOSUIT RESERVES",
+   "zh": "外骨骼装甲储备",
+   "desc": "The presence of the DSS near this planet provides a -35% cooldown reduction to the EXO-45 Patriot Exosuit stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近，可使所有外骨骼装甲战略配备冷却时间缩短 35%。"
+  },
+  "1263": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: M-105 STALWART",
+   "zh": "额外战备：M-105 坚定者",
+   "desc": "High Command has authorized the temporary addition of the M-105 Stalwart Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「M-105 坚定者」战备（不占战备栏位，可直接调用）。"
+  },
+  "1267": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL GAS STRIKE",
+   "zh": "额外战备：轨道毒气攻击",
+   "desc": "High Command has authorized the temporary addition of the Orbital Gas Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道毒气攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1274": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: M-105 STALWART",
+   "zh": "额外战备：M-105 坚定者",
+   "desc": "High Command has authorized the temporary addition of the M-105 Stalwart Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「M-105 坚定者」战备（不占战备栏位，可直接调用）。"
+  },
+  "1276": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: FX-12 SHIELD GENERATOR RELAY",
+   "zh": "额外战备：FX-12 护盾生成中继站",
+   "desc": "High Command has authorized the temporary addition of the FX-12 Shield Generator Relay Stratagem to all Helldiver loadou",
+   "desc_zh": "额外战备：任务期间全员免费获得「FX-12 护盾生成中继站」战备（不占战备栏位，可直接调用）。"
+  },
+  "1277": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL NAPALM BARRAGE",
+   "zh": "额外战备：轨道凝固汽油弹弹幕",
+   "desc": "High Command has authorized the temporary addition of the Orbital Napalm Barrage Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道凝固汽油弹弹幕」战备（不占战备栏位，可直接调用）。"
+  },
+  "1279": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: M-102 FAST RECONNAISSANCE VEHICLE",
+   "zh": "额外战备：M-102 快速侦察车",
+   "desc": "High Command has authorized the temporary addition of the M-102 Fast Reconnaissance Vehicle Stratagem to all Helldiver l",
+   "desc_zh": "额外战备：任务期间全员免费获得「M-102 快速侦察车」战备（不占战备栏位，可直接调用）。"
+  },
+  "1280": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: ORBITAL SMOKE STRIKE",
+   "zh": "额外战备：轨道烟雾攻击",
+   "desc": "High Command has authorized the temporary addition of the Orbital Smoke Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「轨道烟雾攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1281": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: EAGLE SMOKE STRIKE",
+   "zh": "额外战备：飞鹰烟雾攻击",
+   "desc": "High Command has authorized the temporary addition of the Eagle Smoke Strike Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「飞鹰烟雾攻击」战备（不占战备栏位，可直接调用）。"
+  },
+  "1284": {
+   "kind": "aug",
+   "en": "ARSENAL AUGMENTATION: GR-8 RECOILLESS RIFLE",
+   "zh": "额外战备：GR-8 无后坐力炮",
+   "desc": "High Command has authorized the temporary addition of the GR-8 Recoilless Rifle Stratagem to all Helldiver loadouts.",
+   "desc_zh": "额外战备：任务期间全员免费获得「GR-8 无后坐力炮」战备（不占战备栏位，可直接调用）。"
+  },
+  "1395": {
+   "kind": "buff",
+   "en": "TERMINID CONTROL SYSTEM+",
+   "zh": "终结族控制系统+",
+   "desc": "抑制虫族增援",
+   "desc_zh": "星球增益：抑制终结族增援（减少虫族增援数量）。"
+  },
+  "1400": {
+   "kind": "buff",
+   "en": "Heavy SEAF Presence",
+   "zh": "重兵 SEAF 驻军",
+   "desc": "SEAF 部队支援任务",
+   "desc_zh": "星球增益：任务期间有重兵 SEAF 部队提供支援。"
+  },
+  "1401": {
+   "kind": "buff",
+   "en": "Heavy SEAF Presence (Enemies)",
+   "zh": "重兵 SEAF 驻军",
+   "desc": "SEAF 部队支援任务",
+   "desc_zh": "星球增益：任务期间有重兵 SEAF 部队提供支援。"
+  },
+  "1262": {
+   "kind": "dss",
+   "en": "EXOSUIT RESERVES",
+   "zh": "外骨骼装甲储备",
+   "desc": "The presence of the DSS near this planet provides a -35% cooldown reduction to the EXO-49 Emancipator Exosuit stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近，可使所有外骨骼装甲战略配备冷却时间缩短 35%。"
+  },
+  "1384": {
+   "kind": "dss",
+   "en": "WEAPON TESTING",
+   "zh": "“秃鹫”迷你核打击",
+   "desc": "Complete the 'Vulture: Mini-Nuke Strike' Stratagem to make it available to all Helldivers.",
+   "desc_zh": "武器试验：完成「“秃鹫”迷你核打击」战略配备，可供所有绝地潜兵使用。"
+  },
+  "1385": {
+   "kind": "dss",
+   "en": "WEAPON TESTING",
+   "zh": "“秃鹫”凝固汽油弹火力网",
+   "desc": "Complete the 'Vulture: Napalm Barrage' Stratagem to make it available to all Helldivers.",
+   "desc_zh": "武器试验：完成「“秃鹫”凝固汽油弹火力网」战略配备，可供所有绝地潜兵使用。"
+  },
+  "1365": {
+   "kind": "dss",
+   "en": "ORBITAL FLUCTUATIONS",
+   "zh": "轨道波动",
+   "desc": "",
+   "desc_zh": "轨道支援效果出现波动。"
+  },
+  "1215": {
+   "kind": "dss",
+   "en": "ORBITAL BLOCKADE",
+   "zh": "DSS 轨道封锁",
+   "desc": "Defense Campaigns cannot originate from this planet.",
+   "desc_zh": "民主空间站（DSS）效果：该星球无法发起防守战役。"
+  },
+  "1216": {
+   "kind": "dss",
+   "en": "EAGLE STORM",
+   "zh": "DSS 飞鹰风暴（防守）",
+   "desc": "Enemy progress in Defense Campaigns is slowed.",
+   "desc_zh": "民主空间站（DSS）效果：敌方在防守战役中的进度变慢。"
+  },
+  "1424": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：TD-110（Maelstrom）",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「TD-110（Maelstrom）」战略配备。"
+  },
+  "1298": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：M-102 快速侦察车",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「M-102 快速侦察车」战略配备。"
+  },
+  "1337": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：轨道烟雾攻击",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「轨道烟雾攻击」战略配备。"
+  },
+  "1338": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：M-102 快速侦察车",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「M-102 快速侦察车」战略配备。"
+  },
+  "1339": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：EXO-45 爱国者机甲",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「EXO-45 爱国者机甲」战略配备。"
+  },
+  "1340": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：EXO-49 解放者机甲",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「EXO-49 解放者机甲」战略配备。"
+  },
+  "1289": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：轨道炮攻击",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「轨道炮攻击」战略配备。"
+  },
+  "1135": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：RS-422 轨道炮",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「RS-422 轨道炮」战略配备。"
+  },
+  "1265": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：M-102 快速侦察车",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「M-102 快速侦察车」战略配备。"
+  },
+  "1394": {
+   "kind": "dss",
+   "en": "DSS TEMPORARY EQUIPMENT",
+   "zh": "DSS 临时装备：轨道毒气攻击",
+   "desc": "The presence of the DSS near this planet provides temporary access to a stratagem.",
+   "desc_zh": "DSS 停靠在该星球附近：临时提供「轨道毒气攻击」战略配备。"
+  },
+  "1426": {
+   "kind": "mod",
+   "en": "WEAPONS EXPERIMENTATION",
+   "zh": "武器试验",
+   "desc": "High Command has authorized the temporary addition of a Stratagem to all Helldiver loadouts.",
+   "desc_zh": "完成指定战略配备的试验后，可供所有绝地潜兵使用。"
+  },
+  "1427": {
+   "kind": "mod",
+   "en": "WEAPONS EXPERIMENTATION: Orbital Confetti",
+   "zh": "武器试验：轨道裁纸秀",
+   "desc": "High Command has authorized the temporary addition of the \"Orbital Confetti\" Stratagem to all Helldiver loadouts.",
+   "desc_zh": "轨道裁纸秀：战略配备可供所有绝地潜兵使用。"
+  },
+  "1439": {
+   "kind": "mod",
+   "en": "WEAPONS EXPERIMENTATION",
+   "zh": "武器试验",
+   "desc": "High Command has authorized the temporary addition of a Stratagem to all Helldiver loadouts.",
+   "desc_zh": "完成指定战略配备的试验后，可供所有绝地潜兵使用。"
+  },
+  "1440": {
+   "kind": "mod",
+   "en": "WEAPONS EXPERIMENTATION",
+   "zh": "武器试验",
+   "desc": "High Command has authorized the temporary addition of a Stratagem to all Helldiver loadouts.",
+   "desc_zh": "完成指定战略配备的试验后，可供所有绝地潜兵使用。"
+  },
+  "1186": {
+   "kind": "mod",
+   "en": "Light Gloom",
+   "zh": "轻度阴霾",
+   "desc": "This world is lightly obscured by a gloom cloud.",
+   "desc_zh": "这颗星球被轻度阴霾遮蔽。"
+  },
+  "1187": {
+   "kind": "mod",
+   "en": "Gloom",
+   "zh": "阴霾",
+   "desc": "A gloom cloud enveloped this world.",
+   "desc_zh": "阴霾云团笼罩了这颗星球。"
+  },
+  "1188": {
+   "kind": "mod",
+   "en": "Dense Gloom",
+   "zh": "浓重阴霾",
+   "desc": "A thick gloom cloud obscures this world from view.",
+   "desc_zh": "浓厚的阴霾云团遮蔽了这颗星球。"
+  },
+  "1193": {
+   "kind": "mod",
+   "en": "Gloom Border",
+   "zh": "阴霾边界",
+   "desc": "This world is on the border of the interstellar wall of gloom.",
+   "desc_zh": "这颗星球位于星际阴霾之墙的边缘。"
+  },
+  "1190": {
+   "kind": "mod",
+   "en": "Unreachable",
+   "zh": "失联",
+   "desc": "Our sensors can no longer monitor this planet.",
+   "desc_zh": "我们的传感器已无法监测这颗星球。"
+  },
+  "1246": {
+   "kind": "mod",
+   "en": "CAMPAIGN BLOCKER",
+   "zh": "战役封锁",
+   "desc": "Campaigns cannot be launched.",
+   "desc_zh": "无法在此星球发动战役。"
+  },
+  "1312": {
+   "kind": "mod",
+   "en": "LIGHT GLOOM COVER",
+   "zh": "轻度阴霾遮蔽",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1313": {
+   "kind": "mod",
+   "en": "MODERATE GLOOM BLANKET",
+   "zh": "中度阴霾笼罩",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1315": {
+   "kind": "mod",
+   "en": "HEAVY GLOOM SHROUD",
+   "zh": "重度阴霾笼罩",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1318": {
+   "kind": "mod",
+   "en": "GLOOM SOURCE",
+   "zh": "阴霾源头",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1363": {
+   "kind": "mod",
+   "en": "PILOT SHORTAGE",
+   "zh": "飞行员短缺",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1366": {
+   "kind": "mod",
+   "en": "LESS BATTLEFIELD AMMO",
+   "zh": "战场弹药减少",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1144": {
+   "kind": "mod",
+   "en": "AMMO SHORTAGE",
+   "zh": "弹药短缺",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "114": {
+   "kind": "mod",
+   "en": "LESS BATTLEFIELD AMMO",
+   "zh": "战场弹药减少",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "87": {
+   "kind": "mod",
+   "en": "MORE BATTLEFIELD AMMO",
+   "zh": "战场弹药增加",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "55": {
+   "kind": "mod",
+   "en": "INCREASED STARTING AMMO",
+   "zh": "初始弹药增加",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "113": {
+   "kind": "mod",
+   "en": "PLENTYFUL STIMS",
+   "zh": "充足治疗针",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "121": {
+   "kind": "mod",
+   "en": "MARKET CRASH",
+   "zh": "市场崩盘",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "67": {
+   "kind": "mod",
+   "en": "EXPERIMENTAL SUPER SOLDIERS",
+   "zh": "实验性超级士兵",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "70": {
+   "kind": "mod",
+   "en": "INTEL SCANNERS",
+   "zh": "情报扫描",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "71": {
+   "kind": "mod",
+   "en": "COMPROMISED INTEL PACKAGES",
+   "zh": "情报包泄露",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "76": {
+   "kind": "mod",
+   "en": "IMPENETRABLE DEFENSE",
+   "zh": "坚不可摧的防御",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "77": {
+   "kind": "mod",
+   "en": "CRIPPLED SUPPLY",
+   "zh": "补给瘫痪",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "12": {
+   "kind": "mod",
+   "en": "ADDITIONAL PAYOUT",
+   "zh": "额外报酬",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "5": {
+   "kind": "mod",
+   "en": "ENEMY FORCE INCREASE",
+   "zh": "敌军兵力增加",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "80": {
+   "kind": "mod",
+   "en": "MINOR ATTACK INCREASE",
+   "zh": "进攻小幅增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "102": {
+   "kind": "mod",
+   "en": "LARGE ATTACK INCREASE",
+   "zh": "进攻大幅增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "103": {
+   "kind": "mod",
+   "en": "ATTACK INCREASE",
+   "zh": "进攻增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "104": {
+   "kind": "mod",
+   "en": "SUBSTANTIAL ATTACK INCREASE",
+   "zh": "进攻显著增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "105": {
+   "kind": "mod",
+   "en": "MAJOR ATTACK INCREASE",
+   "zh": "进攻重大增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "106": {
+   "kind": "mod",
+   "en": "MASSIVE ATTACK INCREASE",
+   "zh": "进攻巨幅增强",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1182": {
+   "kind": "mod",
+   "en": "AERIAL DOMINANCE",
+   "zh": "制空优势",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1364": {
+   "kind": "mod",
+   "en": "AERIAL DOMINANCE",
+   "zh": "制空优势",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1370": {
+   "kind": "mod",
+   "en": "SLOWER EAGLE REARM",
+   "zh": "飞鹰装填变慢",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1367": {
+   "kind": "mod",
+   "en": "MEDICAL SUPPLY STRAIN",
+   "zh": "医疗补给紧张",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1345": {
+   "kind": "mod",
+   "en": "ORBITAL 120MM HE/EMS BARRAGE",
+   "zh": "轨道 120mm 高爆/电磁脉冲火力网",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1346": {
+   "kind": "mod",
+   "en": "INCENDIARY GATLING BARRAGE",
+   "zh": "燃烧加特林火力网",
+   "desc": "",
+   "desc_zh": ""
+  },
+  "1350": {
+   "kind": "mod",
+   "en": "SMOKE-ENHANCED WALKING BARRAGE",
+   "zh": "烟雾强化游走火力网",
+   "desc": "",
+   "desc_zh": ""
+  }
+ },
+ "hazards": {
+  "Acid Storms": {
+   "zh": "酸雨风暴",
+   "desc": "Corrosive acid storms temporarily reduce armor effectiveness for both enemy and friendly units.",
+   "desc_zh": "腐蚀性酸雨风暴会暂时削弱盔甲的防护效果，敌我双方都将受影响。"
+  },
+  "Blizzards": {
+   "zh": "暴风雪",
+   "desc": "Intense blizzard reduce mobility and moderately reduce visibility for both enemy and friendly units.",
+   "desc_zh": "强烈暴风雪会降低移动能力并适度降低视野，敌我双方均受影响。"
+  },
+  "Extreme Cold": {
+   "zh": "极寒",
+   "desc": "Icy temperatures reduce rate of fire and delay heat buildup in weapons.",
+   "desc_zh": "低温会降低射速并延缓武器热量积累。"
+  },
+  "Fire Tornadoes": {
+   "zh": "火焰龙卷风",
+   "desc": "Planet is ravaged by deadly fire tornadoes.",
+   "desc_zh": "致命的火焰龙卷风肆虐这颗星球。"
+  },
+  "Intense Heat": {
+   "zh": "极暑",
+   "desc": "High temperatures increase stamina drain and speed up heat buildup in weapons.",
+   "desc_zh": "酷热时段会增加耐力消耗，也会加快武器升温速度。"
+  },
+  "Ion Storms": {
+   "zh": "离子风暴",
+   "desc": "Ion storms intermittently disable Stratagems.",
+   "desc_zh": "离子风暴会间歇性使战略配备失效。"
+  },
+  "Meteor Storms": {
+   "zh": "流星风暴",
+   "desc": "Meteors impact the surface causing massive damage.",
+   "desc_zh": "流星撞击地表，造成巨大伤害。"
+  },
+  "Sandstorms": {
+   "zh": "沙尘暴",
+   "desc": "Dense sandstorms reduce mobility and greatly reduce visibility for both enemy and friendly units.",
+   "desc_zh": "密集沙尘暴会降低移动能力并大幅降低视野，敌我双方均受影响。"
+  },
+  "Tremors": {
+   "zh": "地震",
+   "desc": "Frequent earthquakes stun players and enemies alike.",
+   "desc_zh": "频繁的地震会同时震晕玩家与敌人。"
+  },
+  "Volcanic Activity": {
+   "zh": "火山活动",
+   "desc": "Volcanoes throw burning rocks around this planet.",
+   "desc_zh": "火山向这颗星球抛掷燃烧的岩石。"
+  },
+  "Rainstorms": {
+   "zh": "暴雨",
+   "desc": "Torrential rainstorms reduce visibility.",
+   "desc_zh": "倾盆暴雨会降低视野。"
+  },
+  "Thick Fog": {
+   "zh": "浓雾",
+   "desc": "Dense fog lightly reduce visibility for both enemy and friendly units.",
+   "desc_zh": "浓雾会轻度降低视野，敌我双方均受影响。"
+  }
+ },
+ "trials": {
+  "376245393": {
+   "zh": "轨道裁纸秀",
+   "en": "Orbital Confetti"
+  },
+  "2257364273": {
+   "zh": "“秃鹫”凝固汽油弹火力网",
+   "en": "Vulture: Napalm Barrage"
+  },
+  "1402882285": {
+   "zh": "“秃鹫”迷你核打击",
+   "en": "Vulture: Mini-Nuke Strike"
+  },
+  "1299305542": {
+   "zh": "“秃鹫”迷你核打击",
+   "en": "Vulture: Mini-Nuke Strike"
+  },
+  "841332828": {
+   "zh": "“秃鹫”凝固汽油弹火力网",
+   "en": "Vulture: Napalm Barrage"
+  }
+ }
+}

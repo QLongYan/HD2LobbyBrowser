@@ -12,6 +12,8 @@ import ctypes.wintypes as W
 import io
 import json
 import os
+import launch_helper
+import memopt as MEMOPT
 import re
 import shutil
 import socket
@@ -24,6 +26,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import urllib.parse
 import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urljoin
 
 APP_ID = 553850
-VERSION = 36
+VERSION = 37
 STEAMID_MIN = 76561197960265728
 STEAMID_MAX = 76561202255233023
 
@@ -71,6 +74,7 @@ GITHUB_MIRRORS = ("https://ghproxy.net/", "https://gh-proxy.com/")   # 国内直
 
 # checked: 本次启动是否真的问过服务器；latest: 服务器上的最新版本号；error: 失败原因（空 = 正常）
 VER_INFO = {"latest": None, "url": GITHUB_PAGE, "file": "", "checked": False,
+            "name": "", "notes": "", "size": 0, "asset": "", "published": "",
             "error": "", "source": ""}
 VER_DONE = threading.Event()
 
@@ -113,13 +117,20 @@ def fetch_github_release():
     latest = int(m.group(1)) if m else None
     # 附件优先取 zip（整包带数据文件），没有 zip 再退回单个 exe
     asset = ""
+    asset_name, asset_size = "", 0
     for want in (".zip", ".exe"):
         for item in data.get("assets") or []:
             if str(item.get("name", "")).lower().endswith(want):
                 asset = item.get("browser_download_url") or ""
+                asset_name = str(item.get("name") or "")
+                asset_size = int(item.get("size") or 0)
                 break
         if asset:
             break
+    body = str(data.get("body") or "").strip()
+    VER_INFO.update({"name": str(data.get("name") or ""), "notes": body[:4000],
+                     "size": asset_size, "asset": asset_name,
+                     "published": str(data.get("published_at") or "")[:10]})
     return latest, asset, data.get("html_url") or GITHUB_PAGE
 
 
@@ -298,6 +309,331 @@ try:
 except Exception:
     pass
 
+# 星球 buff / 额外战备 / DSS / 行动变量效果名称表（社区表 helldivers-2/json 整理）：
+# id -> {kind, zh, en, desc, desc_zh}；hazards：环境效果英文名 -> {zh, desc, desc_zh}
+# trials：武器试验 type32 的 values[0] 哈希 -> 被试验的战备中文名（GWE 只给哈希，游戏里显示的「武器试验：xxx」靠这张表）
+PLANET_EFFECTS = {}
+PLANET_HAZARDS = {}
+PLANET_TRIALS = {}
+PLANET_WEATHER_BUILTIN = {}   # 星球 index -> [天气效果 key]（极暑/极寒/暴雨…，来自 community planets.json 的 weather_effects）
+PLANET_WEATHER = {}
+try:
+    with open(os.path.join(RES, "planet_effects.json"), "r", encoding="utf-8") as fh:
+        _pe = json.load(fh) or {}
+    PLANET_EFFECTS = _pe.get("effects") or {}
+    PLANET_HAZARDS = _pe.get("hazards") or {}
+    PLANET_TRIALS = {str(k): dict(v) for k, v in (_pe.get("trials") or {}).items() if isinstance(v, dict)}
+except Exception:
+    PLANET_EFFECTS = {}
+    PLANET_HAZARDS = {}
+    PLANET_TRIALS = {}
+try:
+    with open(os.path.join(RES, "planet_weather.json"), "r", encoding="utf-8") as fh:
+        _pw = json.load(fh) or {}
+    PLANET_WEATHER_BUILTIN = {str(k): [str(x) for x in (v or [])]
+                              for k, v in (_pw.get("weather") or {}).items()}
+except Exception:
+    PLANET_WEATHER_BUILTIN = {}
+PLANET_WEATHER = {k: list(v) for k, v in PLANET_WEATHER_BUILTIN.items()}
+
+# 天气效果 key（community 的 weather_effects）-> hazards 表里的英文名（中文名 / 说明都复用 hazards 表）
+WEATHER_HAZARD = {
+    "intense_heat": "Intense Heat", "extreme_cold": "Extreme Cold",
+    "rainstorms": "Rainstorms", "thick_fog": "Thick Fog",
+    "sandstorms": "Sandstorms", "blizzards": "Blizzards",
+    "acid_storms": "Acid Storms",
+}
+
+# ---- 行动变量 / 效果名称目录：自动更新，不随 exe 更新 ----
+# 内置 planet_effects.json 只是兜底；运行时还会自动拉三份数据并合并：
+#   1) 官方 GalacticWarEffects（effectType 分类）→ 官方新增的效果 id 也能自动识别成 武器试验 / DSS 临时装备 等；
+#   2) 社区英文效果表（helldivers-2/json，含中文说明）→ 补新 id 的英文名/说明；
+#   3) 本仓库 github发布/源码/planet_effects.json（可选）→ 中文名热更新层，改 JSON 即可，不用重打 exe。
+PLANET_EFFECTS_BUILTIN = {k: dict(v) for k, v in PLANET_EFFECTS.items()}
+PLANET_HAZARDS_BUILTIN = {k: dict(v) for k, v in PLANET_HAZARDS.items()}
+PLANET_TRIALS_BUILTIN = {k: dict(v) for k, v in PLANET_TRIALS.items()}
+EFFECT_CATALOG_FILE = "effect_catalog_cache.json"
+EFFECT_CATALOG_TTL = 6 * 3600
+GWE_URL = "https://api.live.prod.thehelldiversgame.com/api/WarSeason/GalacticWarEffects"
+COMMUNITY_FX_URLS = (
+    "https://cdn.jsdelivr.net/gh/helldivers-2/json@master/effects/planetEffects.json",
+    "https://raw.githubusercontent.com/helldivers-2/json/master/effects/planetEffects.json",
+    "https://ghproxy.net/https://raw.githubusercontent.com/helldivers-2/json/master/effects/planetEffects.json",
+)
+# 社区星球表：里面 weather_effects 是「极暑 / 极寒 / 暴雨 …」这套天气效果（官方 /api/v1/planets 只给环境灾害，不给天气）
+COMMUNITY_PLANET_URLS = (
+    "https://cdn.jsdelivr.net/gh/helldivers-2/json@master/planets/planets.json",
+    "https://raw.githubusercontent.com/helldivers-2/json/master/planets/planets.json",
+    "https://ghproxy.net/https://raw.githubusercontent.com/helldivers-2/json/master/planets/planets.json",
+)
+_REMOTE_FX_REL = "github发布/源码/planet_effects.json"
+REMOTE_FX_URLS = (
+    "https://raw.githubusercontent.com/" + GITHUB_REPO + "/main/" + urllib.parse.quote(_REMOTE_FX_REL),
+    "https://cdn.jsdelivr.net/gh/" + GITHUB_REPO + "@main/" + urllib.parse.quote(_REMOTE_FX_REL),
+    "https://ghproxy.net/https://raw.githubusercontent.com/" + GITHUB_REPO + "/main/" + urllib.parse.quote(_REMOTE_FX_REL),
+)
+EFFECT_CATALOG = {"at": 0.0, "gwe": {}, "community": {}, "overlay_effects": {},
+                  "overlay_hazards": {}, "trials": {}, "weather": {}, "src": ""}
+EFFECT_LOCK = threading.RLock()
+_MOD_TYPES = {1, 5, 12, 21, 23, 25, 45, 47, 48, 49, 51, 54, 55, 56, 59, 61, 63, 67, 69, 73, 76, 80, 83, 92}
+_DSS_TYPES = {36, 87, 88, 89}
+_AUG_TYPES = {32}
+
+
+def _gwe_generic(eid, etype, name_hash=0):
+    """官方 GWE 目录里新出现、本地/社区都还没有名字的 id：按 effectType 给通用中文分类。"""
+    if etype in _AUG_TYPES:
+        if int(name_hash or 0) == 1181673243:      # WEAPONS EXPERIMENTATION（武器试验）
+            return {"kind": "mod", "en": "WEAPONS EXPERIMENTATION", "zh": "武器试验",
+                    "desc": "High Command has authorized the temporary addition of a Stratagem to all Helldiver loadouts.",
+                    "desc_zh": "完成指定战略配备的试验后，可供所有绝地潜兵使用。", "auto": 1}
+        return {"kind": "aug", "en": "ARSENAL AUGMENTATION", "zh": "额外战备",
+                "desc": "High Command has authorized the temporary addition of a Stratagem to all Helldiver loadouts.",
+                "desc_zh": "额外战备：任务期间全员免费获得指定战略配备（不占战备栏位，可直接调用）。", "auto": 1}
+    if etype in _DSS_TYPES:
+        # 没名字的 DSS 类内部效果不编占位名（否则星球行动变量会多出游戏里没有的「DSS 临时装备」）
+        return None
+    if etype == 94:
+        return {"kind": "mod", "en": "EXPERIMENTAL STRATAGEM MODIFIER", "zh": "战备变体",
+                "desc": "An experimental variant of a stratagem is active on this planet.",
+                "desc_zh": "该星球上的战略配备出现实验性变体。", "auto": 1}
+    # 其余数值型修饰符（type 21/23/56/69/73/76…）没有可读名称时不硬造，直接跳过；
+    # 等社区表 / 远程中文层收录了再显示。
+    return None
+
+
+def _apply_trial(item, values):
+    """武器试验（GWE type 32 + nameHash=WEAPONS EXPERIMENTATION）：values[0] 是被试验战备的哈希，
+    在 trials 表里查得到中文名时，把标题写成「武器试验：轨道裁纸秀」，说明按截图原文补全。"""
+    try:
+        th = int((values or [0])[0])
+    except Exception:
+        return item
+    tr = (PLANET_TRIALS.get(str(th)) or {})
+    zh = str(tr.get("zh") or "").strip()
+    if not zh:
+        return item
+    en = str(tr.get("en") or zh).strip()
+    item["zh"] = "武器试验：" + zh
+    item["en"] = "WEAPONS EXPERIMENTATION: " + en
+    item["desc_zh"] = zh + "：战略配备可供所有绝地潜兵使用。"
+    item["desc"] = "High Command has authorized the temporary addition of the \"" + en + "\" Stratagem to all Helldiver loadouts."
+    return item
+
+
+def _rebuild_effect_tables():
+    """内置表 ← 远程中文热更新层 ← 社区英文表 ← 官方 GWE 分类兜底，合并成当前生效表。"""
+    global PLANET_EFFECTS, PLANET_HAZARDS, PLANET_TRIALS, PLANET_WEATHER
+    eff = {k: dict(v) for k, v in PLANET_EFFECTS_BUILTIN.items()}
+    hz = {k: dict(v) for k, v in PLANET_HAZARDS_BUILTIN.items()}
+    trials = {k: dict(v) for k, v in PLANET_TRIALS_BUILTIN.items()}
+    weather = {k: list(v) for k, v in PLANET_WEATHER_BUILTIN.items()}
+    cat = EFFECT_CATALOG
+    for k, v in (cat.get("overlay_effects") or {}).items():
+        if isinstance(v, dict) and (v.get("zh") or v.get("en")):
+            item = dict(v)
+            item["kind"] = item.get("kind") or "mod"
+            eff[str(k)] = item
+    for k, v in (cat.get("overlay_hazards") or {}).items():
+        if isinstance(v, dict) and v.get("zh"):
+            hz[str(k)] = dict(v)
+    for k, v in (cat.get("trials") or {}).items():
+        if isinstance(v, dict) and v.get("zh"):
+            trials[str(k)] = dict(v)
+    for k, v in (cat.get("weather") or {}).items():
+        if isinstance(v, list) and v:
+            weather[str(k)] = [str(x) for x in v if x and x != "normal_temp"]
+    gwe = cat.get("gwe") or {}
+    for k, v in (cat.get("community") or {}).items():
+        if k in eff or not isinstance(v, dict):
+            continue
+        name = str(v.get("name") or "").strip()
+        if not name:
+            continue
+        info = gwe.get(k) or {}
+        etype = int(info.get("type") or 0)
+        upper = name.upper()
+        if upper.startswith("ARSENAL AUGMENTATION"):
+            kind = "aug"
+        elif etype in _AUG_TYPES:
+            kind = "mod" if int(info.get("name_hash") or 0) == 1181673243 else "aug"
+        elif etype in _DSS_TYPES:
+            kind = "dss"
+        elif etype in _MOD_TYPES or etype == 94:
+            kind = "mod"
+        else:
+            continue                         # 敌情 / 地标等 presence 不进行动变量
+        eff[k] = {"kind": kind, "en": name, "zh": name,
+                  "desc": str(v.get("description") or ""), "desc_zh": "", "auto": 1}
+        if kind == "mod" and etype in _AUG_TYPES and int(info.get("name_hash") or 0) == 1181673243:
+            _apply_trial(eff[k], info.get("values"))
+    with EFFECT_LOCK:
+        PLANET_TRIALS = trials
+        PLANET_WEATHER = weather
+    for k, v in gwe.items():
+        if not isinstance(v, dict):
+            continue
+        etype = int(v.get("type") or 0)
+        nsh = int(v.get("name_hash") or 0)
+        item = eff.get(k)
+        if item is None:
+            item = _gwe_generic(k, etype, nsh)
+            if not item:
+                continue
+            eff[k] = item
+        # 内置 / 社区 / 热更新层里只写了通用「武器试验」的，按 GWE values[0] 补成「武器试验：轨道裁纸秀」
+        if etype in _AUG_TYPES and nsh == 1181673243 and item.get("kind") == "mod" \
+                and str(item.get("zh") or "") in ("武器试验", "WEAPONS EXPERIMENTATION", ""):
+            _apply_trial(item, v.get("values"))
+    with EFFECT_LOCK:
+        PLANET_EFFECTS = eff
+        PLANET_HAZARDS = hz
+
+
+def _http_json(url, timeout=6):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _load_effect_catalog():
+    try:
+        with open(os.path.join(HERE, EFFECT_CATALOG_FILE), "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            EFFECT_CATALOG.update({k: d.get(k) if d.get(k) is not None else EFFECT_CATALOG.get(k)
+                                   for k in ("at", "gwe", "community", "overlay_effects",
+                                             "overlay_hazards", "trials", "weather", "src")})
+            _rebuild_effect_tables()
+    except Exception:
+        pass
+
+
+def _save_effect_catalog():
+    try:
+        path = os.path.join(HERE, EFFECT_CATALOG_FILE)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(EFFECT_CATALOG, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def refresh_effect_catalog(force=False):
+    """拉官方 GWE + 社区英文表 + 远程中文热更新层（失败各自忽略，保留旧数据）。"""
+    now = time.time()
+    if not force and EFFECT_CATALOG.get("at") and now - float(EFFECT_CATALOG.get("at") or 0) < EFFECT_CATALOG_TTL:
+        return False
+    if not EFFECT_LOCK.acquire(blocking=False):
+        return False
+    try:
+        now = time.time()
+        if not force and EFFECT_CATALOG.get("at") and now - float(EFFECT_CATALOG.get("at") or 0) < EFFECT_CATALOG_TTL:
+            return False
+        gwe, community, overlay_e, overlay_h, overlay_t, overlay_w = {}, {}, {}, {}, {}, {}
+        weather = {}
+        src = []
+        try:
+            data = _http_json(GWE_URL, timeout=6)
+            if isinstance(data, list):
+                for x in data:
+                    if not isinstance(x, dict):
+                        continue
+                    try:
+                        gwe[str(int(x.get("id")))] = {"type": int(x.get("effectType") or 0),
+                                                      "name_hash": int(x.get("nameHash") or 0),
+                                                      "values": list(x.get("values") or [])[:2]}
+                    except Exception:
+                        continue
+                if gwe:
+                    src.append("gwe")
+        except Exception:
+            pass
+        for url in COMMUNITY_FX_URLS:
+            try:
+                d = _http_json(url, timeout=6)
+                if isinstance(d, dict) and d:
+                    community = {str(k): {"name": str((v or {}).get("name") or ""),
+                                          "description": str((v or {}).get("description") or "")}
+                                 for k, v in d.items() if isinstance(v, dict)}
+                    src.append("community")
+                    break
+            except Exception:
+                continue
+        for url in COMMUNITY_PLANET_URLS:
+            try:
+                d = _http_json(url, timeout=8)
+                if isinstance(d, dict) and d:
+                    for k, v in d.items():
+                        if not isinstance(v, dict):
+                            continue
+                        ws = [str(x) for x in (v.get("weather_effects") or []) if x and x != "normal_temp"]
+                        if ws:
+                            weather[str(k)] = ws
+                    if weather:
+                        src.append("planets")
+                    break
+            except Exception:
+                continue
+        for url in REMOTE_FX_URLS:
+            try:
+                d = _http_json(url, timeout=5)
+                if isinstance(d, dict) and isinstance(d.get("effects"), dict):
+                    overlay_e = d.get("effects") or {}
+                    overlay_h = d.get("hazards") or {}
+                    overlay_t = d.get("trials") or {}
+                    overlay_w = d.get("weather") or {}
+                    src.append("overlay")
+                    break
+            except Exception:
+                continue
+        upd = {}
+        if gwe:
+            upd["gwe"] = gwe
+        if community:
+            upd["community"] = community
+        if overlay_e:
+            upd["overlay_effects"] = overlay_e
+        if overlay_h:
+            upd["overlay_hazards"] = overlay_h
+        if overlay_t:
+            upd["trials"] = overlay_t
+        if overlay_w:
+            upd["weather"] = overlay_w
+        if weather:
+            upd["weather"] = weather
+        if src:
+            upd.update({"at": time.time(), "src": "+".join(src)})
+        else:
+            upd["at"] = time.time() - EFFECT_CATALOG_TTL + 600      # 全失败：10 分钟后再试
+        EFFECT_CATALOG.update(upd)
+        _save_effect_catalog()
+        _rebuild_effect_tables()
+        if src:
+            try:
+                PLANET_STATE_CACHE.update({"at": 0.0, "data": None})   # 目录变了，星球状态缓存作废
+            except Exception:
+                pass
+        return bool(src)
+    finally:
+        EFFECT_LOCK.release()
+
+
+def warm_effect_catalog():
+    """启动后台线程：先拉一次，之后每 6 小时刷一次（只更新名称目录，不重打 exe）。"""
+    def run():
+        while True:
+            try:
+                refresh_effect_catalog(force=True)
+            except Exception:
+                pass
+            time.sleep(EFFECT_CATALOG_TTL)
+    threading.Thread(target=run, daemon=True).start()
+
+
+_load_effect_catalog()
+
 PLANET_NAME = {p["i"]: p["n"] for p in PLANETS}
 PLANET_SECTOR = {p["i"]: p["s"] for p in PLANETS}
 
@@ -389,8 +725,83 @@ I18N = {
         "front": "战线",
         "region": "地区",
         "plat": "平台",
+        "region_btn": "地区选择",
+        "r_tip": "可多选；不勾 = 全部地区",
+        "plat_btn": "平台选择",
+        "pl_tip": "可多选；不勾 = 全部平台",
         "refresh": "刷新",
         "save_preset": "保存预设",
+        "preset_btn": "预设",
+        "preset_ph": "预设名称（最多 16 字）",
+        "preset_save_new": "保存当前",
+        "preset_empty": "还没有预设，先起个名字保存一个",
+        "preset_full": "最多存 9 个预设，先删掉一个",
+        "preset_cur": "当前",
+        "preset_del_confirm": "删除预设「{n}」？",
+        "preset_need_name": "先填预设名称",
+        "preset_switched": "已切换到「{n}」",
+        "zoom_tip": "界面缩放（不同屏幕/分辨率可调）",
+        "autoquit_btn": "随游戏关闭而自动关闭软件",
+        "autoquit_tip": "默认开启：游戏进程结束时本软件自动关闭（游戏退出时弹出报错窗的话，等报错窗关闭、进程消失后才退）。关掉则软件常驻，手动关。",
+        "side_title": "侧栏",
+        "side_open": "高级 ▾",
+        "side_close": "收起 ▸",
+        "sec_update": "更新预览",
+        "sec_planet": "星球状态",
+        "upd_found": "发现新版本 V{n}",
+        "upd_none": "已是最新版 V{n}",
+        "upd_chk_fail": "检查更新失败",
+        "upd_go": "一键更新并重启",
+        "upd_gh": "前往 GitHub Release",
+        "upd_later": "稍后提醒",
+        "upd_later_done": "已延后提醒（V{n}）",
+        "upd_notes_none": "（作者没有填写更新说明）",
+        "upd_retry": "重试",
+        "planet_tip": "统计三线各自游玩人数前 4 的星球（最多 12 颗）；列出变种、增益、额外战备与行动变量（天气如极暑、地震、武器试验：轨道裁纸秀等）；同一星区、效果相同的星球合并显示。每 10 分钟自动刷新一次。行动限制条件为行动级随机词条，公开接口不提供，需在游戏内查看。",
+        "planet_no_data": "暂时取不到战争状态数据，稍后点「刷新」",
+        "planet_buffs": "增益",
+        "planet_augs": "额外战备",
+        "planet_none": "无特殊增益 / 额外战备",
+        "planet_merged": "{n} 颗同星区同效果，合并显示",
+        "planet_dss": "民主空间站（DSS）",
+        "planet_people": "{n} 人",
+        "planet_load_fail": "星球状态读取失败",
+        "planet_updated": "更新于 {t}",
+        "planet_combat_n": "当前战斗星球 {n} 颗（已占领的星球不会有任务，查询只扫描这些星球）",
+        "refreshing": "刷新中…",
+        "planet_group_var": "变种",
+        "planet_group_buff": "增益",
+        "planet_group_aug": "额外战备",
+        "planet_group_mod": "行动变量",
+        "query_title": "查询星球",
+        "query_tip": "帮房主快速找到想玩的关卡：选定条件后查询，找出对应星球与星区，去那颗星球建房间即可。",
+        "query_front": "战线",
+        "query_mission": "任务",
+        "query_variant": "变种",
+        "query_diff": "难度",
+        "query_pick": "选择…",
+        "query_selected": "已选 {n} 项",
+        "query_search": "搜索…",
+        "query_empty": "没有可选项",
+        "query_go": "查询",
+        "query_clear": "清空",
+        "query_running": "正在扫描… {a}/{b}",
+        "query_wait": "等待查询…",
+        "query_details": "正在读取房间信息…",
+        "query_done": "扫描 {n} 颗星球，找到 {m} 颗符合条件的星球",
+        "query_done_war": "找到 {m} 颗符合条件的星球",
+        "query_none": "没有找到符合条件的星球（可能当前没人开这个任务）",
+        "query_none_war": "没有符合条件的星球",
+        "query_need": "请至少选择一项条件",
+        "query_busy": "上一次查询还没结束，请稍候",
+        "query_no_steam": "Steam 未就绪：请确认 Steam 客户端已启动并登录",
+        "query_fail": "查询失败，请重试",
+        "query_scan_note": "选了任务或难度时，只统计当前有公开房的星球；没人开的任务可能扫不到。",
+        "query_rooms": "{n} 个房间",
+        "query_players": "{n} 人",
+        "stat_planets": "按勾选条件扫了 {n} 个星球",
+        "stat_got": "抓到 {n} 个房间",
+        "stat_kept": "符合条件 {n} 个",
         "upgrade": "升级",
         "preset_saved": "预设已保存",
         "preset_fail": "预设保存失败",
@@ -408,8 +819,10 @@ I18N = {
         "dl_fail_note": "可以点「重试」再来一次，或从上面的链接手动下载覆盖。",
         "dl_close": "关闭",
         "dl_retry": "重试",
-        "share_btn": "分享",
+        "share_btn": "分享与反馈",
         "attach_game": "依附游戏自动启动",
+        "attach_tip": "开启后：从 Steam 启动游戏时，搜索器会自动打开",
+        "adv_title": "快捷功能",
         "attach_title": "依附游戏自动启动",
         "attach_how": "在 Steam 里右键《绝地潜兵2》→ 属性 → 通用 → 启动选项，粘贴下面这一行（Steam 正在运行时代码无法自动写入，需先退出 Steam 再勾选，或直接手动粘贴）：",
         "attach_note": "之后每次从 Steam 启动游戏，搜索器都会自动打开；不想用了把这行删掉即可。",
@@ -427,8 +840,8 @@ I18N = {
         "tag_clear": "清空筛选",
         "tag_del_confirm": "删除标签 {n}？该标签下的关注会一起清掉。",
         "first_title": "建议先启动游戏，再打开搜索器",
-        "first_body": "搜索器会占用《绝地潜兵2》的 Steam AppID。先开搜索器的话，Steam 会认为游戏已经在运行，从 Steam 点「开始游戏」就没有反应。\n\n推荐顺序：① 先从 Steam 启动游戏 → ② 再打开搜索器。\n或者点右下角「依附游戏自动启动」，把搜索器绑到 Steam 启动项上，以后启动游戏时会自动打开它。",
-        "first_attach": "去设置依附",
+        "first_body": "搜索器会占用《绝地潜兵2》的 Steam AppID。先开搜索器的话，Steam 会认为游戏已经在运行，从 Steam 点「开始游戏」就没有反应。\n\n推荐用法：① 先从 Steam 启动游戏 → ② 再打开搜索器；\n或者直接点右上角「启动游戏」，软件会短暂关闭搜索器让 Steam 启动游戏，游戏起来后再自动打开并刷新大厅。\n\n提示：「随游戏关闭而自动关闭软件」默认开启——关掉游戏后搜索器会一并自动退出；不想自动退出可在「启动游戏」窗口里关掉。",
+        "first_launch": "启动游戏",
         "first_ok": "知道了",
         "attach_args": "附加启动参数",
         "attach_args_tip": "可留空。填了会拼在 %command% 后面传给游戏，例如 +connect_lobby -1（跳过开场动画）。",
@@ -452,6 +865,54 @@ I18N = {
         "launch_confirm": "启动游戏会先关闭搜索器（Steam 会把搜索器当成游戏本体，不关就拉不起游戏），"
                           "游戏起来后搜索器会自动重新打开。继续？",
         "launch_bye": "正在启动游戏，搜索器会自动重新打开…",
+        "launch_btn": "启动游戏",
+        "lg_title": "启动游戏",
+        "lg_note": "将短暂关闭搜索器（让 Steam 释放《绝地潜兵2》的占用），再由 Steam 启动游戏；检测到游戏进程后再等 5 秒，搜索器会自动重新打开并刷新大厅。点右上角 ✕ 可在关闭前取消。",
+        "lg_notice": "启动游戏时，本软件会短暂消失一下，游戏启动后会自动重新打开。",
+        "lg_mem_title": "内存优化",
+        "lg_mem_note": "已开启「启动游戏前自动优化内存」：先整理系统内存，再唤起游戏。",
+        "lg_st_prep": "正在准备…",
+        "lg_st_memopt_prep": "正在准备内存优化…",
+        "lg_st_memopt_elev": "等待管理员授权并优化内存…",
+        "lg_st_memopt_work": "正在整理系统内存…",
+        "lg_st_memopt_done": "内存优化完成",
+        "lg_st_memopt_fail": "内存优化未完成，继续启动游戏",
+        "lg_st_stop": "正在暂停扫描…",
+        "lg_st_switch": "正在切换 Steam 状态…",
+        "lg_st_start": "正在唤起 Steam…",
+        "lg_st_wait": "等待游戏进程…",
+        "lg_st_grace": "已检测到游戏，{s} 秒后恢复 Steam 状态…",
+        "lg_st_restarting": "即将关闭搜索器并启动游戏…（点右上角 ✕ 可取消）",
+        "lg_st_exiting": "正在关闭搜索器并启动游戏…",
+        "lg_err_spawn": "无法准备重启，请稍后重试",
+        "lg_st_restore": "正在恢复 Steam 状态…",
+        "lg_st_restored": "正在刷新大厅…",
+        "lg_st_cancel": "正在取消并恢复状态…",
+        "lg_canceled": "已取消启动",
+        "lg_close": "关闭",
+        "lg_err_running": "游戏已在运行",
+        "lg_err_busy": "启动流程进行中，请稍候",
+        "lg_err_steam": "Steam 未就绪，无法启动",
+        "lg_err_scan": "扫描未能及时暂停，请稍后再试",
+        "lg_err_switch": "切换 Steam 状态失败，已取消启动",
+        "lg_err_start": "无法唤起 Steam，请从 Steam 手动启动",
+        "lg_err_timeout": "未检测到游戏启动，请稍后从 Steam 手动启动",
+        "lg_err_restore": "恢复 Steam 状态失败，请重启软件后再试",
+        "memopt_btn": "内存优化",
+        "memopt_tip": "整理系统内存，让《绝地潜兵2》启动更顺畅（需要管理员授权）",
+        "memopt_title": "内存优化",
+        "memopt_desc": "优点：一键整理系统内存，把闲置进程占着的工作集与备用文件缓存归还给系统，让《绝地潜兵2》等大型游戏在启动与加载时拥有更宽裕的可用内存，开局更从容、更顺畅。\n\n代价：清理瞬间可能带来短暂卡顿（机械硬盘上更明显）；被清掉的缓存之后会慢慢重建；未以管理员身份运行时，每次优化都需要在 Windows 弹窗里确认授权。\n\n说明：优化效果取决于当时的内存占用情况，并非每次都有明显变化。",
+        "memopt_auto": "启动游戏前自动优化内存",
+        "memopt_now": "立即优化",
+        "memopt_close": "关闭",
+        "memopt_working": "正在优化内存…",
+        "memopt_elev": "请在系统弹窗中确认管理员授权…",
+        "memopt_ok_add": "优化完成，可用内存增加约 {x}",
+        "memopt_ok_same": "优化完成，当前可用内存已处于理想状态",
+        "memopt_canceled": "已取消授权，未执行优化",
+        "memopt_failed": "内存优化失败，请稍后重试",
+        "memopt_busy": "内存优化正在进行，请稍候",
+        "query_canceled": "查询已暂停",
         "share_title": "分享链接以及 bug 反馈",
         "share_bili": "B站视频",
         "share_a": "A网下载链接",
@@ -497,6 +958,7 @@ I18N = {
         "c_nosession": "隐藏无会话房",
         "c_hidefull": "隐藏满员",
         "c_hidefail": "隐藏进不去的房",
+        "c_hidefail_tip": "隐藏「点过加入但游戏 12 秒内没进房」的房间（标记保留 2 小时）；误判可取消勾选让它重新显示。",
         "c_onlyname": "只看有房主名的房",
         "c_public": "只看公开房",
         "c_sos": "只看 SOS 房",
@@ -535,7 +997,8 @@ I18N = {
         "nm_ok": "已保存",
         "diff_guess_tip": "无任务数据包，难度取自大厅键 17",
         "pv_public": "公开", "pv_friend": "好友", "pv_private": "私密", "pv_unknown": "—",
-        "th_planet": "星球", "th_front": "战线", "th_diff": "难度",
+        "th_planet": "星球",
+        "th_rank_tip": "序号：按当前排序从 1 开始编号", "th_front": "战线", "th_diff": "难度",
         "th_members": "人数", "th_priv": "隐私", "th_ping": "延迟", "th_mission": "任务", "th_region": "地区",
         "th_host": "房主", "th_age": "建立", "th_action": "",
         "join": "加入",
@@ -549,7 +1012,7 @@ I18N = {
         "loadout": "正在配装",
         "loadout_tip": "房主已选好任务，正在选武器装备 / 落点，任务还没开始；此时加入就是完整一局",
         "tip_delay": "由于 steam 端和箭头服务器之间有延迟，刷新后请等 4–5 秒再点「加入」，避免进错房间",
-        "note": "延迟 = 本机到该房间所在区域 Steam 中继的实测值（不是到房主）。",
+        "note": "延迟 = 本机到该房间所在区域 <b class=\"relay\">Steam 中继延迟</b>（不是到房主的真实 P2P 延迟）。",
         "note_scan": "按勾选条件扫了 {n} 个星球、抓到 {got} 个房间，符合条件 {kept} 个。",
         "no_planet": "未选星球",
         "err_join": "游戏没有响应（12 秒），这个房间已标记为「进不去的房」，下次刷新会隐藏。常见原因：房主把「匹配隐私」设成好友、房间已关闭、或你在任务中。换一个房间再试。",
@@ -576,8 +1039,83 @@ I18N = {
         "front": "Front",
         "region": "Region",
         "plat": "Platform",
+        "region_btn": "Region",
+        "r_tip": "Multi-select; none = all regions",
+        "plat_btn": "Platform",
+        "pl_tip": "Multi-select; none = all platforms",
         "refresh": "Refresh",
         "save_preset": "Save preset",
+        "preset_btn": "Presets",
+        "preset_ph": "Preset name (max 16)",
+        "preset_save_new": "Save current",
+        "preset_empty": "No presets yet — name one and save below",
+        "preset_full": "Up to 9 presets — delete one first",
+        "preset_cur": "active",
+        "preset_del_confirm": "Delete preset \"{n}\"?",
+        "preset_need_name": "Enter a preset name first",
+        "preset_switched": "Switched to \"{n}\"",
+        "zoom_tip": "UI scale (for different screens / resolutions)",
+        "autoquit_btn": "Close this app when the game exits",
+        "autoquit_tip": "On by default: the app closes itself once the game process ends (if the game shows an error dialog on exit, it waits until the dialog closes and the process is gone). Turn it off to keep the app open.",
+        "side_title": "Panel",
+        "side_open": "Advanced ▾",
+        "side_close": "Hide ▸",
+        "sec_update": "Update preview",
+        "sec_planet": "Planet status",
+        "upd_found": "New version V{n} available",
+        "upd_none": "Up to date (V{n})",
+        "upd_chk_fail": "Update check failed",
+        "upd_go": "Update & restart",
+        "upd_gh": "Open GitHub Release",
+        "upd_later": "Remind later",
+        "upd_later_done": "Reminder postponed (V{n})",
+        "upd_notes_none": "(No release notes)",
+        "upd_retry": "Retry",
+        "planet_tip": "Top 4 planets by players on each of the 3 fronts (max 12); shows variants, buffs, extra stratagems and operation modifiers (weather such as Intense Heat, tremors, weapon testing: Orbital Confetti…); planets in the same sector with identical effects are merged. Auto-refreshes every 10 minutes. Operation modifiers are random per operation and not exposed by any public API — check them in game.",
+        "planet_no_data": "War status unavailable — hit Refresh later",
+        "planet_buffs": "Buffs",
+        "planet_augs": "Extra stratagems",
+        "planet_none": "No special buffs / extra stratagems",
+        "planet_merged": "{n} planets in the same sector with identical effects (merged)",
+        "planet_dss": "Democracy Space Station",
+        "planet_people": "{n} players",
+        "planet_load_fail": "Failed to load planet status",
+        "planet_updated": "Updated {t}",
+        "planet_combat_n": "{n} planets in combat right now (captured planets have no missions; queries only scan these)",
+        "refreshing": "Refreshing…",
+        "planet_group_var": "Variants",
+        "planet_group_buff": "Buffs",
+        "planet_group_aug": "Extra stratagems",
+        "planet_group_mod": "Modifiers",
+        "query_title": "Find planet",
+        "query_tip": "For hosts: pick the conditions you want, hit Query, and you'll get the matching planets and sectors — then go host your room there.",
+        "query_front": "Front",
+        "query_mission": "Mission",
+        "query_variant": "Variant",
+        "query_diff": "Difficulty",
+        "query_pick": "Select…",
+        "query_selected": "{n} selected",
+        "query_search": "Search…",
+        "query_empty": "No options",
+        "query_go": "Query",
+        "query_clear": "Clear",
+        "query_running": "Scanning… {a}/{b}",
+        "query_wait": "Waiting for query…",
+        "query_details": "Reading lobby details…",
+        "query_done": "Scanned {n} planets, {m} matched",
+        "query_done_war": "{m} planets matched",
+        "query_none": "No matching planet found (nobody may be hosting this mission now)",
+        "query_none_war": "No matching planet",
+        "query_need": "Select at least one condition",
+        "query_busy": "Another query is still running",
+        "query_no_steam": "Steam not ready — make sure Steam is running and signed in",
+        "query_fail": "Query failed, please retry",
+        "query_scan_note": "When missions or difficulty are selected, only planets with public lobbies are counted; unhosted missions may be missed.",
+        "query_rooms": "{n} lobbies",
+        "query_players": "{n} players",
+        "stat_planets": "Scanned {n} planets",
+        "stat_got": "{n} lobbies found",
+        "stat_kept": "{n} matched",
         "upgrade": "Update",
         "preset_saved": "Preset saved",
         "preset_fail": "Could not save preset",
@@ -595,8 +1133,10 @@ I18N = {
         "dl_fail_note": "Click Retry, or download manually from the links above.",
         "dl_close": "Close",
         "dl_retry": "Retry",
-        "share_btn": "Share",
+        "share_btn": "Share & Feedback",
         "attach_game": "Auto-start with game",
+        "attach_tip": "When on, the browser opens automatically whenever the game starts from Steam",
+        "adv_title": "Quick actions",
         "attach_title": "Auto-start with game",
         "attach_how": "In Steam: right-click Helldivers 2 → Properties → General → Launch Options, then paste the line below (cannot be written automatically while Steam is running — quit Steam first, or paste it manually):",
         "attach_note": "From then on the browser opens automatically whenever the game starts from Steam. Delete the line to undo.",
@@ -614,8 +1154,8 @@ I18N = {
         "tag_clear": "Clear filter",
         "tag_del_confirm": "Delete tag {n}? Its hosts will be unfollowed.",
         "first_title": "Start the game first, then this tool",
-        "first_body": "This tool claims the Helldivers 2 Steam AppID. If it runs first, Steam thinks the game is already running and \"Play\" does nothing.\n\nRecommended: 1) start the game from Steam, 2) then open this tool.\nOr click \"Auto-start with game\" (bottom right) to bind this tool to Steam launch options.",
-        "first_attach": "Set up auto-start",
+        "first_body": "This tool claims the Helldivers 2 Steam AppID. If it runs first, Steam treats the game as already running and \"Play\" does nothing.\n\nRecommended: 1) start the game from Steam, 2) then open this tool; or click \"Launch Game\" at the top right: the tool briefly closes itself so Steam can launch the game, then reopens with fresh lobbies.\n\nNote: \"Close this app when the game exits\" is ON by default — the tool closes itself when the game closes. You can turn it off in the \"Launch Game\" window.",
+        "first_launch": "Launch Game",
         "first_ok": "Got it",
         "attach_args": "Extra launch args",
         "attach_args_tip": "Optional. Appended after %command% and passed to the game, e.g. +connect_lobby -1 (skip intro).",
@@ -639,6 +1179,54 @@ I18N = {
         "launch_confirm": "Launching the game closes the browser first (Steam treats it as the game itself), "
                           "and reopens it once the game is up. Continue?",
         "launch_bye": "Launching the game, the browser will reopen automatically…",
+        "launch_btn": "Launch Game",
+        "lg_title": "Launch Game",
+        "lg_note": "The browser will briefly close so Steam releases Helldivers 2, then Steam launches the game. After the game process appears it waits 5 seconds and reopens the browser with fresh lobbies. Click ✕ at the top right to cancel before it closes.",
+        "lg_notice": "When launching, this app will briefly disappear and reopen automatically once the game starts.",
+        "lg_mem_title": "Memory Optimize",
+        "lg_mem_note": "\"Optimize memory before launching\" is on: memory is tidied up before the game is launched.",
+        "lg_st_prep": "Preparing…",
+        "lg_st_memopt_prep": "Preparing memory optimization…",
+        "lg_st_memopt_elev": "Waiting for administrator approval and optimizing memory…",
+        "lg_st_memopt_work": "Tidying up system memory…",
+        "lg_st_memopt_done": "Memory optimization finished",
+        "lg_st_memopt_fail": "Memory optimization skipped, continuing to launch",
+        "lg_st_stop": "Pausing the scan…",
+        "lg_st_switch": "Switching Steam state…",
+        "lg_st_start": "Asking Steam to launch the game…",
+        "lg_st_wait": "Waiting for the game process…",
+        "lg_st_grace": "Game detected, restoring Steam state in {s}s…",
+        "lg_st_restarting": "Closing the browser and launching the game soon… (click ✕ to cancel)",
+        "lg_st_exiting": "Closing the browser and launching the game…",
+        "lg_err_spawn": "Could not prepare the restart, please try again",
+        "lg_st_restore": "Restoring Steam state…",
+        "lg_st_restored": "Refreshing lobbies…",
+        "lg_st_cancel": "Canceling and restoring state…",
+        "lg_canceled": "Launch canceled",
+        "lg_close": "Close",
+        "lg_err_running": "The game is already running",
+        "lg_err_busy": "A launch is already in progress",
+        "lg_err_steam": "Steam is not ready",
+        "lg_err_scan": "Could not pause the scan in time, please try again",
+        "lg_err_switch": "Failed to switch Steam state; launch canceled",
+        "lg_err_start": "Could not ask Steam to launch; start the game from Steam manually",
+        "lg_err_timeout": "Game process not detected; start the game from Steam manually",
+        "lg_err_restore": "Failed to restore Steam state; please restart the app",
+        "memopt_btn": "Memory Optimize",
+        "memopt_tip": "Tidy up system memory so Helldivers 2 launches more smoothly (needs administrator approval)",
+        "memopt_title": "Memory Optimization",
+        "memopt_desc": "Pros: tidies up system memory in one click, returning idle working sets and standby file cache to Windows so large games like Helldivers 2 have more free memory and launch and load more smoothly.\n\nCosts: a brief stutter may occur right after the cleanup (more noticeable on HDDs); the cleared cache will rebuild over time; when not running as administrator, each optimization needs a Windows UAC confirmation.\n\nNote: the gain depends on current memory usage and may be small.",
+        "memopt_auto": "Optimize memory before launching the game",
+        "memopt_now": "Optimize Now",
+        "memopt_close": "Close",
+        "memopt_working": "Optimizing memory…",
+        "memopt_elev": "Please confirm the administrator prompt in the Windows dialog…",
+        "memopt_ok_add": "Finished; available memory +{x}",
+        "memopt_ok_same": "Finished; available memory is already in good shape",
+        "memopt_canceled": "Administrator prompt canceled; nothing was done",
+        "memopt_failed": "Memory optimization failed, please try again",
+        "memopt_busy": "Memory optimization is already running",
+        "query_canceled": "Query paused",
         "share_title": "Share links & bug reports",
         "share_bili": "Bilibili video",
         "share_a": "A-site download",
@@ -684,6 +1272,7 @@ I18N = {
         "c_nosession": "Hide no-session",
         "c_hidefull": "Hide full",
         "c_hidefail": "Hide unjoinable",
+        "c_hidefail_tip": "Hide rooms where Join was clicked but the game did not enter within 12s (marks expire after 2h); untick to show them again.",
         "c_onlyname": "Named host only",
         "c_public": "Public only",
         "c_sos": "SOS only",
@@ -722,7 +1311,8 @@ I18N = {
         "nm_ok": "Saved",
         "diff_guess_tip": "No mission packet — difficulty taken from lobby key 17",
         "pv_public": "Public", "pv_friend": "Friends", "pv_private": "Private", "pv_unknown": "—",
-        "th_planet": "Planet", "th_front": "Front", "th_diff": "Difficulty",
+        "th_planet": "Planet",
+        "th_rank_tip": "Rank number in the current sort order", "th_front": "Front", "th_diff": "Difficulty",
         "th_members": "Players", "th_priv": "Privacy", "th_ping": "Ping", "th_mission": "Mission", "th_region": "Region",
         "th_host": "Host", "th_age": "Age", "th_action": "",
         "join": "Join",
@@ -736,7 +1326,7 @@ I18N = {
         "loadout": "Loadout",
         "loadout_tip": "The host has picked a mission and is still choosing weapons / drop point — the mission has not started yet; joining now gives you a full run",
         "tip_delay": "Steam and Arrowhead servers sync with a delay — wait 4–5 seconds after refreshing before clicking Join.",
-        "note": "Ping = measured from this PC to the Steam relay of that lobby's region (not to the host).",
+        "note": "Ping = <b class=\"relay\">Steam relay latency</b> from this PC to the relay of that lobby's region (not the actual P2P latency to the host).",
         "note_scan": "Scanned {n} planet(s) per your filters, {got} lobbies found, {kept} matched.",
         "no_planet": "No planet",
         "err_join": "The game did not respond in 12s. This lobby is now marked unjoinable and will be hidden. Common causes: host set Matchmaking Privacy to Friends, lobby closed, or you are in a mission.",
@@ -865,6 +1455,7 @@ class PlanetStats:
         self.counts = {}
         self.facs = {}
         self.owners = {}
+        self.hazards = {}        # 星球 index -> [环境效果英文名, ...]（行动变量里的酸雨风暴等）
         self.at = 0
         self.lock = threading.Lock()
         self.fetching = False
@@ -877,8 +1468,10 @@ class PlanetStats:
                 d = json.load(fh)
             counts = {int(k): int(v) for k, v in (d.get("counts") or {}).items()}
             owners = {int(k): str(v) for k, v in (d.get("owners") or {}).items()}
+            hazards = {int(k): [str(x) for x in (v or [])] for k, v in (d.get("hazards") or {}).items()}
             if counts:
                 self.counts, self.owners = counts, owners
+                self.hazards = hazards
                 self.at = float(d.get("at") or 0)
                 self.facs = self._facs_from_owners(owners)
         except Exception:
@@ -887,7 +1480,8 @@ class PlanetStats:
     def _save_cache(self):
         try:
             with open(self.CACHE, "w", encoding="utf-8") as fh:
-                json.dump({"at": self.at, "counts": self.counts, "owners": self.owners},
+                json.dump({"at": self.at, "counts": self.counts, "owners": self.owners,
+                           "hazards": {str(k): v for k, v in self.hazards.items()}},
                           fh, ensure_ascii=False)
         except Exception:
             pass
@@ -901,15 +1495,15 @@ class PlanetStats:
         facs[0] = None
         return facs
 
-    def get(self, block=False):
+    def get(self, block=False, force=False):
         with self.lock:
-            if self.counts and time.time() - self.at < self.TTL:
+            if not force and self.counts and time.time() - self.at < self.TTL:
                 return self.counts
             if self.fetching and not block:
                 return self.counts
             self.fetching = True
         try:
-            if time.time() < self.bad_until:
+            if not force and time.time() < self.bad_until:
                 raise RuntimeError("community api recently failed")
             req = urllib.request.Request(self.URL, headers={
                 "X-Super-Client": "hd2-lobby-browser", "X-Super-Contact": "local"})
@@ -917,11 +1511,16 @@ class PlanetStats:
             counts = {}
             facs = {}
             owners = {}
+            hazards = {}
             for p in data:
                 st = p.get("statistics") or {}
                 counts[p["index"]] = st.get("playerCount") or 0
                 owner = p.get("currentOwner") or "Humans"
                 owners[p["index"]] = owner
+                hs = [str(h.get("name") or "") for h in (p.get("hazards") or [])
+                      if isinstance(h, dict) and h.get("name") and h.get("name") != "None"]
+                if hs:
+                    hazards[p["index"]] = hs
                 if owner in ("Terminid", "Terminids"):
                     facs[p["index"]] = "Terminids"
                 elif owner in ("Automaton", "Automatons"):
@@ -936,7 +1535,8 @@ class PlanetStats:
                     facs[p["index"]] = best if kills[best] > 0 else None
             facs[0] = None          # 超级地球：人类母星，没有战线
             with self.lock:
-                self.counts, self.facs, self.owners, self.at = counts, facs, owners, time.time()
+                self.counts, self.facs, self.owners, self.hazards, self.at = (
+                    counts, facs, owners, hazards, time.time())
                 self.bad_until = 0
                 self._save_cache()
         except Exception:
@@ -974,6 +1574,10 @@ class PlanetStats:
         with self.lock:
             return dict(self.owners), self.at
 
+    def hazard_map(self):
+        with self.lock:
+            return {k: list(v) for k, v in self.hazards.items()}
+
     def warm(self):
         threading.Thread(target=self.get, daemon=True).start()
 
@@ -993,6 +1597,9 @@ class WarEffects:
 
     def __init__(self):
         self.planets = {}        # planet index -> [variant key, ...]
+        self.all_fx = {}         # planet index -> set(galacticEffectId) 全部效果
+        self.stations = []       # [{"planet": i, "effects": [id, ...]}] 民主空间站
+        self.combat = {}         # planet index -> 战线（当前有战役/战斗状态的星球；已占领的不会有任务）
         self.at = 0
         self.war = self._load_war()
         self.err = ""
@@ -1037,19 +1644,54 @@ class WarEffects:
             if not data:
                 continue
             by = {}
+            allfx = {}
             for e in data.get("planetActiveEffects") or []:
                 try:
                     idx = int(e.get("index"))
-                    key = EFFECT_VARIANT.get(str(e.get("galacticEffectId")))
+                    eid = int(e.get("galacticEffectId"))
                 except Exception:
                     continue
+                allfx.setdefault(idx, set()).add(eid)
+                key = EFFECT_VARIANT.get(str(eid))
                 if not key:
                     continue
                 lst = by.setdefault(idx, [])
                 if key not in lst:
                     lst.append(key)
+            stations = []
+            for st in data.get("spaceStations") or []:
+                try:
+                    stations.append({"planet": int(st.get("planetIndex")), "effects": [int(x) for x in (st.get("activeEffectIds") or [])]})
+                except Exception:
+                    pass
+            # 战斗状态星球：war status 里当前有 campaigns 的星球（含进攻与防守战役）；
+            # 人类已解放、没有战役的星球不会有任务，查询时直接跳过。
+            owners, ev_race = {}, {}
+            for p in data.get("planetStatus") or []:
+                try:
+                    owners[int(p.get("index"))] = int(p.get("owner") or 0)
+                except Exception:
+                    pass
+            for e in data.get("planetEvents") or []:
+                try:
+                    ev_race[int(e.get("planetIndex"))] = int(e.get("race") or 0)
+                except Exception:
+                    pass
+            fac_map = {2: "Terminids", 3: "Automatons", 4: "Illuminate"}
+            combat = {}
+            for c in data.get("campaigns") or []:
+                try:
+                    idx = int(c.get("planetIndex"))
+                except Exception:
+                    continue
+                fac = fac_map.get(owners.get(idx, 0))       # 进攻战役：星球归属即敌方
+                if not fac:                                  # 防守战役：星球归属人类，按来袭阵营
+                    fac = fac_map.get(ev_race.get(idx, 0)) or fac_map.get(int(c.get("race") or 0))
+                if fac:
+                    combat[idx] = fac
             with self.lock:
-                self.planets, self.at, self.war, self.err = by, time.time(), wid, ""
+                self.planets, self.all_fx, self.stations, self.combat = by, allfx, stations, combat
+                self.at, self.war, self.err = time.time(), wid, ""
             self._save_war(wid)
             return True
         with self.lock:
@@ -1059,6 +1701,18 @@ class WarEffects:
     def variants(self, planet):
         with self.lock:
             return list(self.planets.get(planet) or ())
+
+    def all_effects(self):
+        with self.lock:
+            return {k: set(v) for k, v in self.all_fx.items()}
+
+    def dss_list(self):
+        with self.lock:
+            return [dict(s) for s in self.stations]
+
+    def combat_map(self):
+        with self.lock:
+            return dict(self.combat)
 
     def warm(self):
         def run():
@@ -1111,6 +1765,7 @@ class SteamLobbies:
 
     def __init__(self):
         self.lock = threading.Lock()
+        self.api_lock = threading.RLock()   # 保护 SteamAPI 调用与「切 AppID」互斥
         self.ok = False
         self.err = ""
         self.self_id = 0
@@ -1197,6 +1852,8 @@ class SteamLobbies:
         end = time.time() + seconds
         while time.time() < end:
             self.s.SteamAPI_RunCallbacks()
+            if SCAN_CANCEL.is_set():
+                break
             time.sleep(0.05)
 
     def _data(self, lid, key):
@@ -1251,6 +1908,8 @@ class SteamLobbies:
             while time.time() < deadline:
                 s.SteamAPI_RunCallbacks()
                 time.sleep(0.05)
+                if SCAN_CANCEL.is_set():
+                    break
                 failed = C.c_bool(False)
                 if s.SteamAPI_ISteamUtils_IsAPICallCompleted(self.ut, call, C.byref(failed)):
                     completed = True
@@ -1301,6 +1960,125 @@ class SteamLobbies:
             out.extend(cand[:per])
         return out[:self.MAX_QUERIES]
 
+    def query_planets(self, fronts, missions, variants, diffs, state):
+        """侧栏「查询」：在候选星球里找满足条件（战线/变种/任务/难度）的星球。
+        - 只按战线 / 变种（没选任务、没选难度）→ 不查 Steam，直接用战争状态算
+        - 选了任务或难度 → 逐颗候选星球查大厅（只查一次，不做 50 条分段补查），按任务名 / 难度匹配
+        state：共享进度 dict（QUERY），直接写进度与结果。"""
+        if not self.ok:
+            state.update({"running": False, "phase": "idle", "error": "no_steam", "results": []})
+            return
+        counts = STATS.get() if STATS else {}
+        facs = STATS.factions() if STATS else {}
+        mset, vset, dset = set(missions or []), set(variants or []), set(diffs or [])
+        live_ok = bool(counts)
+        combat = WAR.combat_map() if WAR else {}
+        cand = []
+        for p in PLANETS:
+            i = p["i"]
+            if i == 0:
+                continue
+            if combat:
+                f = combat.get(i)
+                if not f:                      # 非战斗状态（已占领/无战役）的星球不会有任务
+                    continue
+            else:
+                f = facs.get(i) if live_ok else FACTIONS.get(i)
+                if not f:
+                    continue
+            if fronts and f not in fronts:
+                continue
+            if vset:
+                vv = set(WAR.variants(i)) if WAR else set()
+                if not (vv & vset):
+                    continue
+            cand.append(i)
+
+        def brief(i):
+            vv = [VAR_LABELS.get(k, [k, k])[0] for k in (WAR.variants(i) if WAR else [])]
+            f = combat.get(i) if combat else (facs.get(i) if live_ok else FACTIONS.get(i))
+            return {"i": i, "name": PLANET_NAME.get(i, ""), "zh": PLANETS_ZH.get(i, ""),
+                    "sector": PLANET_SECTOR.get(i, ""),
+                    "sector_zh": SECTORS_ZH.get(PLANET_SECTOR.get(i, ""), ""),
+                    "faction": f or "",
+                    "variants": vv, "players": counts.get(i) or 0,
+                    "count": 0, "missions": [], "diffs": []}
+
+        if not mset and not dset:
+            res = [brief(i) for i in cand]
+            res.sort(key=lambda r: (-(r["players"] or 0), r["i"]))
+            state.update({"running": False, "phase": "idle", "error": "", "scanned": 0,
+                          "total": len(res), "results": res, "finished": time.time()})
+            return
+        cand = [i for i in cand if (counts.get(i) or 0) > 0]
+        if not cand:
+            state.update({"running": False, "phase": "idle", "error": "", "scanned": 0,
+                          "total": 0, "results": [], "finished": time.time()})
+            return
+        state.update({"phase": "wait"})
+        if not self.lock.acquire(timeout=25):
+            state.update({"running": False, "phase": "idle", "error": "busy", "results": []})
+            return
+        try:
+            state.update({"phase": "list", "scanned": 0, "total": len(cand)})
+            by_planet = {}
+            all_ids = []
+            for planet in cand:
+                if SCAN_CANCEL.is_set():
+                    state.update({"running": False, "phase": "idle", "error": "canceled",
+                                  "results": [], "finished": time.time()})
+                    return
+                batch = self._query(planet, None, True)
+                by_planet[planet] = batch
+                all_ids.extend(batch)
+                state["scanned"] = state.get("scanned", 0) + 1
+            state.update({"phase": "details"})
+            if all_ids:
+                for lid in all_ids:
+                    self.s.SteamAPI_ISteamMatchmaking_RequestLobbyData(self.mm, lid)
+                deadline = time.time() + 2.2
+                while time.time() < deadline:
+                    self.s.SteamAPI_RunCallbacks()
+                    time.sleep(0.05)
+                    if SCAN_CANCEL.is_set():
+                        break
+            if SCAN_CANCEL.is_set():
+                state.update({"running": False, "phase": "idle", "error": "canceled",
+                              "results": [], "finished": time.time()})
+                return
+            now = int(time.time())
+            out = []
+            for planet in cand:
+                hits, diffs_hit = {}, set()
+                for lid in by_planet.get(planet) or []:
+                    r = self._room(lid, now)
+                    mn, me = r.get("mission_name") or "", r.get("mission_name_en") or ""
+                    if mset and not ((mn and mn in mset) or (me and me in mset)):
+                        continue
+                    if dset and r.get("diff") not in dset:
+                        continue
+                    key = mn or me or "—"
+                    hits[key] = hits.get(key, 0) + 1
+                    if r.get("diff"):
+                        diffs_hit.add(int(r["diff"]))
+                if hits:
+                    b = brief(planet)
+                    b["count"] = sum(hits.values())
+                    b["missions"] = sorted(hits.keys()) if mset else []
+                    b["diffs"] = sorted(diffs_hit)
+                    out.append(b)
+            out.sort(key=lambda r: (-r["count"], -(r["players"] or 0), r["i"]))
+            state.update({"running": False, "phase": "idle", "error": "", "results": out,
+                          "finished": time.time()})
+        except Exception:
+            state.update({"running": False, "phase": "idle", "error": "fail",
+                          "results": [], "finished": time.time()})
+        finally:
+            try:
+                self.lock.release()
+            except Exception:
+                pass
+
     def search(self, planets=None, fronts=None, regions=None, plats=None, diffs=None,
                hide_nosession=True, hide_full=False, target=None, public_only=True,
                platforms=None):
@@ -1310,6 +2088,8 @@ class SteamLobbies:
         if not self.lock.acquire(timeout=60):
             return {"ok": False, "error": "上一次查询还没结束"}
         try:
+            if SCAN_CANCEL.is_set():
+                return {"ok": False, "canceled": True, "error": "扫描已暂停"}
             if planets:
                 targets = [int(p) for p in planets][:self.MAX_QUERIES]
             else:
@@ -1321,11 +2101,15 @@ class SteamLobbies:
             seen = set()
             ids = []
             for planet in targets:
+                if SCAN_CANCEL.is_set():
+                    raise _ScanCanceled()
                 batch = self._query(planet, None, public_only)
                 # 单次最多 50 条：满了就按难度分两段再查一次，把被截掉的房捞回来
                 if len(batch) >= self.SPLIT_AT:
                     got = set(batch)
                     for comp, val in ((-2, 5), (2, 6)):      # key17 <= 5 / key17 >= 6
+                        if SCAN_CANCEL.is_set():
+                            raise _ScanCanceled()
                         for lid in self._query(planet, None, public_only, extra=(KEY_DIFF, val, comp)):
                             if lid not in got:
                                 got.add(lid)
@@ -1346,6 +2130,8 @@ class SteamLobbies:
                 while time.time() < deadline:
                     self.s.SteamAPI_RunCallbacks()
                     time.sleep(0.05)
+                    if SCAN_CANCEL.is_set():
+                        raise _ScanCanceled()
                     if self._data(ids[0], KEY_PLANET) or self._data(ids[0], KEY_KIND):
                         break
             now = int(time.time())
@@ -1356,6 +2142,8 @@ class SteamLobbies:
                 matched = [r for r in matched if r["diff"] in diffs]
             hosts = [r["host"] for r in matched if r["host"]]
             if hosts:
+                if SCAN_CANCEL.is_set():
+                    raise _ScanCanceled()
                 PROGRESS["phase"] = "names"
                 self.fetch_names(hosts)
                 for r in matched:
@@ -1366,7 +2154,8 @@ class SteamLobbies:
                 if todo:
                     PROGRESS.update({"phase": "platform", "scanned": 0, "total": len(todo)})
                     # 要按平台筛就必须全查完（最多 900 个房），不能只查前 400 个
-                    PLATFORM.enrich(matched, limit=len(matched), progress=PROGRESS, budget=600.0)
+                    PLATFORM.enrich(matched, limit=len(matched), progress=PROGRESS, budget=600.0,
+                                    stop=SCAN_CANCEL.is_set)
                 matched = [r for r in matched if r["platform"] in platforms]
             matched.sort(key=lambda r: (-r["members"], r["planet"], r["diff"]))
             self.rooms = {r["lobby"]: r for r in matched}
@@ -1379,10 +2168,14 @@ class SteamLobbies:
                     threading.Thread(target=self._enrich_bg, args=(todo, gen), daemon=True).start()
                 else:
                     ENRICH.update({"running": False, "scanned": 0, "total": 0, "gen": ENRICH["gen"] + 1})
+            if SCAN_CANCEL.is_set():
+                raise _ScanCanceled()
             return {"ok": True, "rooms": matched, "count": len(matched), "self": str(self.self_id),
                     "queried": PROGRESS["scanned"], "scanned_ids": len(ids),
                     "war": bool(WAR and WAR.planets),
                     "planets": [p for p in targets if p is not None]}
+        except _ScanCanceled:
+            return {"ok": False, "canceled": True, "error": "扫描已暂停"}
         except Exception:
             return {"ok": False, "error": traceback.format_exc(limit=3)}
         finally:
@@ -1504,7 +2297,11 @@ class SteamLobbies:
         if not self.ok:
             return {}
         try:
-            raw = self.s.SteamAPI_ISteamFriends_GetFriendRichPresence(self.fr, self.self_id, b"connect")
+            with self.api_lock:
+                if SWITCHING or not self.ok:
+                    return {}
+                raw = self.s.SteamAPI_ISteamFriends_GetFriendRichPresence(
+                    self.fr, self.self_id, b"connect")
             connect = raw.decode("utf-8", "replace") if raw else ""
             lobby = ""
             parts = connect.split()
@@ -1522,18 +2319,6 @@ class SteamLobbies:
                 pass
             self.ok = False
 
-    def restart(self):
-        """放开 AppID 后重新初始化（拉起游戏之后用）。"""
-        try:
-            self.shutdown()
-        except Exception:
-            pass
-        time.sleep(0.4)
-        try:
-            self.__init__()
-        except Exception as exc:
-            self.ok = False
-            self.err = "重新连接 Steam 失败：%s" % exc
 
 
 class PlatformIndex:
@@ -1577,9 +2362,15 @@ class PlatformIndex:
 
     def _ticket(self):
         s = self.steam
-        buf = C.create_string_buffer(4096)
-        size = C.c_uint32(0)
-        handle = s.s.SteamAPI_ISteamUser_GetAuthSessionTicket(s.us, buf, 4096, C.byref(size), None)
+        if SWITCHING or not s.ok:
+            raise RuntimeError("Steam 正在切换")
+        with s.api_lock:
+            if SWITCHING or not s.ok:
+                raise RuntimeError("Steam 正在切换")
+            buf = C.create_string_buffer(4096)
+            size = C.c_uint32(0)
+            handle = s.s.SteamAPI_ISteamUser_GetAuthSessionTicket(
+                s.us, buf, 4096, C.byref(size), None)
         if not handle or not size.value:
             raise RuntimeError("取 Steam 票据失败")
         return buf.raw[:size.value].hex().upper()
@@ -1737,6 +2528,12 @@ PROGRESS = {"running": False, "scanned": 0, "total": 0, "phase": "idle", "starte
 ENRICH = {"running": False, "scanned": 0, "total": 0, "gen": 0}   # 后台补平台/房主名的进度
 WAR = None            # WarEffects，由入口脚本初始化
 PLATFORM = None       # PlatformIndex，由入口脚本初始化
+SCAN_CANCEL = threading.Event()   # 启动游戏要暂停当前扫描/查询时置位（整个启动流程期间保持）
+SWITCHING = False                 # 兼容旧守卫：修订 12 起启动不再切换 AppID，恒为 False
+
+
+class _ScanCanceled(Exception):
+    """扫描被「启动游戏」主动暂停。"""
 
 
 # ---------------------------------------------------------------- HTTP 服务
@@ -1746,8 +2543,9 @@ PAGE = r"""<!doctype html>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#1d2530;color:#f2f6fb;font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif}
-header{padding:10px 18px 8px;background:#27313e;border-bottom:1px solid #3a4759;position:sticky;top:0;z-index:5}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+header{padding:10px 14px 8px;background:#27313e;border-bottom:1px solid #3a4759;position:sticky;top:0;z-index:5}
+.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}
+header .row button{padding-left:7px;padding-right:7px}
 h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.5px}
 .tilde{display:flex;align-items:baseline;gap:8px}
 .ver{font-size:11px;font-weight:700;color:#8fa0b4;letter-spacing:.5px}
@@ -1772,7 +2570,6 @@ select:hover,button:hover{border-color:#6d839f}
 button:active{background:#3a4a5e;border-color:#7591b3;color:#ffffff;transform:translateY(1px);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
 .bybtns{display:flex;gap:6px;align-items:center}
-#attach.atc{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px;font-weight:600}
 #randjoin{padding:5px 12px;border-radius:8px;font-weight:600;
   background:#2f6fb5;border:1px solid #2f6fb5;color:#fff}
 #randjoin:hover{background:#3d82cf;border-color:#3d82cf}
@@ -1811,8 +2608,29 @@ button.primary:active{background:#f4dc92;border-color:#f4dc92;color:#12161c;tran
 .chip.on.f-illu{background:#2f6293;border-color:#8cc4f5;color:#f0f9ff;
   box-shadow:0 0 0 1px rgba(140,196,245,.4),0 0 12px rgba(60,130,200,.35)}
 .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-main{padding:10px 18px 40px}
+html{scrollbar-color:#2f6fb5 #16202c;scrollbar-width:thin}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:#16202c}
+::-webkit-scrollbar-thumb{background:#2f6fb5;border-radius:6px;border:2px solid #16202c}
+::-webkit-scrollbar-thumb:hover{background:#4a9bea}
+::-webkit-scrollbar-corner{background:#16202c}
+html,body{height:100%;overflow:hidden}
+.app{display:flex;align-items:flex-start;height:100vh;min-height:0}
+.maincol{flex:1;min-width:0;height:100vh;overflow-y:auto;overflow-x:hidden;position:relative}
+main{padding:10px 8px 40px 18px}
+#side{flex:none;width:300px;height:100vh;position:relative;
+  background:#1d2530;overflow:hidden}
+#sideframe{display:block;width:100%;height:100%;border:0;background:#1d2530}
+body.side-off #side{display:none}
+.sidebtns{display:flex;gap:6px;align-items:center;margin-top:2px}
+#sideopen{padding:3px 14px;font-size:15px;line-height:1.5;border-radius:9px;font-weight:800;
+  background:linear-gradient(180deg,#3d86d6,#2f6fb5);border:1px solid #7db4ea;color:#fff;
+  box-shadow:0 0 0 1px rgba(125,180,234,.35),0 2px 8px rgba(30,90,160,.3)}
+#sideopen:hover{background:linear-gradient(180deg,#4c97e6,#3579c2);border-color:#a8d2f5;color:#fff}
+#zoom{padding:2px 4px;font-size:11.5px}
 table{width:100%;border-collapse:collapse;font-size:13px}
+:root{--stick:0px;--headh:0px}
+thead th{position:sticky;top:var(--stick);z-index:4;background:#1d2530;box-shadow:inset 0 -1px 0 #33404f}
 th{text-align:left;color:#a9b5c6;font-weight:500;padding:8px 10px;border-bottom:1px solid #33404f;white-space:nowrap;cursor:pointer;user-select:none}
 th:hover{color:#ffffff}
 th .arrow{color:#c8a13a;font-size:11px}
@@ -1821,6 +2639,11 @@ tr:hover td{background:#232c39}
 .planet{font-weight:600;color:#e9eef6}
 .sub{font-size:11px;color:#8f9aab}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 排序标签：表格最左侧 1、2、3… 序号（随当前排序实时编号） */
+th.rkth,td.rkc{width:1%;white-space:nowrap;text-align:center;padding-left:4px;padding-right:6px}
+th.rkth{cursor:default;color:#8fa3ba}
+.rk{display:inline-block;min-width:22px;padding:1px 6px;border-radius:9px;background:#2a3546;
+  color:#c3d8ee;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.55;text-align:center}
 .diff{display:inline-block;padding:1px 7px;border-radius:10px;background:#2c3746;font-size:12px;color:#c3cddb;white-space:nowrap}
 .d1,.d2{background:#23402f;color:#a6e6b6}.d3,.d4{background:#29425c;color:#b7d6f5}
 .d5,.d6{background:#47401f;color:#f0dda0}
@@ -1836,9 +2659,32 @@ tr:hover td{background:#232c39}
 .empty{padding:60px;text-align:center;color:#8f9aab}
 .err{margin:10px 18px;padding:10px 14px;border:1px solid #6b2a1c;background:#2a1a17;color:#ffb4a2;border-radius:8px;white-space:pre-wrap;font-size:12px}
 .ok{color:#67c07a}
-.tipbar{margin:8px 0 2px;padding:7px 12px;border-radius:6px;font-size:13px;font-weight:600;
-  color:#ffe6a8;background:rgba(120,86,20,.28);border:1px solid rgba(255,196,80,.5)}
 .note{margin:0 18px 8px;color:#8f9aab;font-size:12px}
+.statbar{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;width:auto;max-width:100%;margin:6px 0 0;padding:8px 14px;border-radius:8px;
+  background:#222c3a;border:1px solid #33404f;font-size:13px;color:#c9d6e6}
+.statbar:empty{display:none}
+.statbar .seg{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
+.statbar b{color:#f4dc92;font-weight:800;font-size:17px;font-variant-numeric:tabular-nums;line-height:1;
+  text-shadow:0 0 10px rgba(244,220,146,.28)}
+.statbar b.n2{font-size:15px;color:#dceafd;text-shadow:none}
+.statbar .sep{color:#4a5a70}
+.statbar .dim{color:#8496ab;font-size:12px;margin-left:4px}
+.statbar .relay{color:#e3cf8c;font-weight:600}
+.epanel.lft{left:0;right:auto}
+.prrow{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12.5px;color:#c2ccd9;cursor:pointer;user-select:none}
+.prrow:hover{background:#2c3746;color:#ffffff}
+.prrow.on{background:#2f6fb5;color:#ffffff;font-weight:700}
+.prrow .pname{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prrow .pcur{font-size:10.5px;padding:0 6px;border-radius:8px;background:#0f1722;color:#bfe0ff;font-weight:700}
+.prrow .pdel{flex:none;padding:0 6px;border-radius:6px;font-size:12px;line-height:1.5;color:#c98a92;
+  border:1px solid transparent;cursor:pointer}
+.prrow .pdel:hover{background:#a6323b;border-color:#ee7881;color:#fff}
+.prsave{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #3a4759}
+.prsave input{flex:1;min-width:0;background:#1d2530;border:1px solid #3a4759;border-radius:6px;
+  color:#cfe2f5;font-size:12.5px;padding:5px 8px;outline:none}
+.prsave input:focus{border-color:#7db4ea}
+.prsave button{padding:4px 10px;font-size:12.5px;white-space:nowrap}
+#zoom{padding:4px 6px;font-size:12.5px}
 th:last-child,td:last-child{width:1%;text-align:right;white-space:nowrap}
 .misb{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;
   background:#2a3546;color:#b6cbe2;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -1888,9 +2734,16 @@ th:last-child,td:last-child{width:1%;text-align:right;white-space:nowrap}
 .fcol{white-space:nowrap}
 #mine.clr{cursor:pointer;border-color:#8a6a1f;color:#f0d07a}
 #mine.clr:hover{border-color:#ffe27a;color:#ffe27a}
-tr.mine td{background:rgba(200,161,58,.10)}
-tr.mine td:first-child{box-shadow:inset 3px 0 #c8a13a}
-tr.mine:hover td{background:rgba(200,161,58,.16)}
+tr.mine td{background:#3a3118;color:#f8eed2;
+  box-shadow:inset 0 1px 0 rgba(244,220,146,.45),inset 0 -1px 0 rgba(244,220,146,.38);
+  position:sticky;top:calc(var(--stick) + var(--headh));z-index:3}
+tr.mine td:first-child{box-shadow:inset 4px 0 0 #f4dc92,inset 0 1px 0 rgba(244,220,146,.45),inset 0 -1px 0 rgba(244,220,146,.38)}
+tr.mine td:last-child{box-shadow:inset -1px 0 0 rgba(244,220,146,.38),inset 0 1px 0 rgba(244,220,146,.45),inset 0 -1px 0 rgba(244,220,146,.38)}
+tr.mine .planet{color:#ffe9a8}
+tr.mine .sub{color:#cdbd93}
+tr.mine:hover td{background:#473b1c}
+.youb{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11.5px;font-weight:800;letter-spacing:.4px;
+  color:#231a04;background:linear-gradient(180deg,#ffe89a,#e8b53a);box-shadow:0 0 10px rgba(244,220,146,.45);white-space:nowrap}
 #lang{min-width:44px}
 .pdd{position:relative}
 .pddpanel{position:absolute;top:calc(100% + 6px);right:0;z-index:40;display:none;background:#232c39;
@@ -1948,9 +2801,9 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 #epanel.exclude .eitem input,#vpanel.exclude .eitem input{accent-color:#e34d59}
 #epanel.exclude .eitem.on,#vpanel.exclude .eitem.on{background:#84313a;border-color:#e77680;color:#fff}
 #epanel.exclude .eitem.on .ec,#vpanel.exclude .eitem.on .ec{color:#ffe2e4}
-#tipbox{display:none;position:fixed;z-index:120;max-width:280px;background:#232c39;border:1px solid #4a5a70;
-  border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.5;color:#cfd9e6;
-  box-shadow:0 10px 28px rgba(0,0,0,.65);white-space:normal;pointer-events:none}
+#tipbox{display:none;position:fixed;z-index:200;max-width:320px;background:#1b2430;border:1px solid #3d4b5e;
+  border-radius:10px;padding:9px 13px;font-size:12.5px;line-height:1.6;color:#dbe4f0;
+  box-shadow:0 10px 28px rgba(0,0,0,.6);white-space:normal;pointer-events:none}
 #mpanel.exclude .mitem input{accent-color:#e34d59}
 #mpanel.exclude .mitem.on{background:#84313a;border-color:#e77680;color:#fff}
 #mpanel.exclude .mitem.on .mc{color:#ffe2e4}
@@ -1975,10 +2828,19 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 #mbtn.on{border-color:#7db4ea;background:#2f6fb5;color:#ffffff;font-weight:700}
 #mbtn .mcount:not(:empty){margin-left:6px;font-size:11px;font-weight:700;background:#0f1722;
   color:#bfe0ff;border-radius:9px;padding:0 6px}
-.bybox{margin-left:auto;padding-left:14px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.bybox{margin-left:auto;padding-left:8px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .byline{font-size:12px;color:#586373;letter-spacing:.6px;user-select:none;white-space:nowrap}
 .byline b{color:#7b8b9e;font-weight:600}
 .shr{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px}
+.aqrow{margin-top:8px}
+.aqbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;font-size:13px;font-weight:700;
+  border-radius:9px;background:#2a3442;border:1px solid #4a5a70;color:#cfd9e6;cursor:pointer;font-family:inherit;
+  transition:background .12s,border-color .12s,color .12s,box-shadow .12s}
+.aqbtn:hover{border-color:#7db4ea;color:#fff}
+.aqbtn.on{background:linear-gradient(180deg,#3d86d6,#2f6fb5);border-color:#7db4ea;color:#fff;font-weight:800;
+  box-shadow:0 0 0 1px rgba(125,180,234,.5),0 0 16px rgba(64,138,214,.5)}
+.aqbtn.on::before{content:"\2713";font-size:12px;line-height:1;font-weight:800}
+.aqbtn.on:hover{background:linear-gradient(180deg,#4c97e6,#3579c2);border-color:#a8d2f5}
 .sbox{width:min(620px,calc(100vw - 64px))}
 .srow{display:flex;align-items:center;gap:10px;margin:12px 0 0}
 .srow .slabel{flex:none;width:104px;font-size:13px;color:#aeb9c8}
@@ -2043,8 +2905,55 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
 #ebtn.on,#vbtn.on,#dbtn.on,#pbtn.on{border-color:#7db4ea;background:#2f6fb5;color:#ffffff;font-weight:700}
 #ebtn .mcount:not(:empty),#vbtn .mcount:not(:empty),#dbtn .mcount:not(:empty){margin-left:6px;font-size:11px;font-weight:700;background:#0f1722;
   color:#bfe0ff;border-radius:9px;padding:0 6px}
+/* ---- 启动游戏 / 内存优化（V37 修订 11；修订 13 恢复依附） ---- */
+#launchgame{padding:1px 11px;font-size:11.5px;line-height:1.6;border-radius:9px;font-weight:700}
+#launchgame:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.45)}
+#launchgame:disabled:hover{background:#c8a13a;border-color:#c8a13a}
+.lgbox{position:relative;width:min(640px,calc(100vw - 64px))}
+.lgtip{display:flex;align-items:center;gap:10px;margin:2px 0 10px;padding:10px 12px;
+  border-radius:10px;border:1px solid #f0b84a;color:#ffeab3;
+  background:linear-gradient(180deg,rgba(240,184,74,.22),rgba(240,184,74,.10));
+  box-shadow:0 0 0 1px rgba(240,184,74,.22),0 0 16px rgba(240,184,74,.16);
+  font-size:13.5px;font-weight:800;line-height:1.55;letter-spacing:.2px}
+.lgtip .lgtipb{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:#f0b84a;color:#2a1d00;font-size:15px;font-weight:900;line-height:1;
+  box-shadow:0 0 10px rgba(240,184,74,.55)}
+.lghead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.lghead .ntitle{flex:1;margin:0}
+.lgx{flex:none;width:32px;height:32px;padding:0;border-radius:9px;font-size:16px;line-height:1;
+  background:#2a3442;border:1px solid #4a5a70;color:#dbe6f3;cursor:pointer;font-weight:700}
+.lgx:hover{border-color:#ee7881;color:#fff;background:#5a3038}
+.lgx:disabled{opacity:.5;cursor:default}
+.lgmem{margin:10px 0 12px;padding:10px 12px;border:1px solid #3a4a5f;border-radius:10px;background:#1f2836}
+.lgmemh{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:700;color:#cfe0f2;margin-bottom:4px}
+.lgmemh span:last-child{font-size:12px;font-weight:600;color:#9fb3c8}
+.lgmem .mnote{margin:0 0 8px;font-size:12px;line-height:1.7}
+.lgstage{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px;color:#eef3f9;font-weight:600;margin:8px 0 6px}
+.lgstage #lgpct{font-size:12.5px;font-weight:700;color:#ffe27a;font-variant-numeric:tabular-nums}
+.lgbar{height:10px}
+.lgbar>i{transition:width .25s ease}
+.lgbar.indet>i{width:32%!important;animation:lgindet 1.05s ease-in-out infinite;transition:none}
+@keyframes lgindet{0%{margin-left:-34%}100%{margin-left:104%}}
+.lgfoot{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.lgfoot .aqbtn{flex:none}
+.memdesc{white-space:pre-line;display:block;margin:6px 0 12px;line-height:1.75;font-size:12.5px}
+.memrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 10px}
+.memrow .chip{padding:6px 12px;font-size:12.5px}
+.memrow button[disabled]{opacity:.5;cursor:not-allowed}
+#memopt_stat{min-height:20px;font-size:12.5px;color:#9fb3c8;margin-top:6px;line-height:1.6}
+#memopt_stat.ok{color:#9fe6b6}
+#memopt_stat.err{color:#ffb4a2}
+.mbar{height:8px}
+.mbar.indet>i{width:32%!important;animation:lgindet 1.05s ease-in-out infinite;transition:none}
+#toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(12px);z-index:400;
+  background:#27313e;border:1px solid #4a5a70;color:#eef3f9;font-size:13px;padding:9px 18px;
+  border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);opacity:0;pointer-events:none;
+  transition:opacity .18s,transform .18s;max-width:80vw}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 </style></head>
 <body>
+<div class="app">
+<div class="maincol">
 <header>
   <div class="row">
     <div class="tilde"><h1 data-i18n="title">HD2 大厅搜索器</h1>
@@ -2124,7 +3033,16 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
         </div>
       </div>
     </div>
-    <button id="savepreset" data-i18n="save_preset">保存预设</button>
+    <div class="eddd" id="prdd">
+      <button id="prbtn"><span data-i18n="preset_btn">预设</span> ▾</button>
+      <div class="epanel lft" id="prpanel" style="width:280px">
+        <div id="prlist"></div>
+        <div class="prsave">
+          <input id="prname" maxlength="16" autocomplete="off" placeholder="预设名称（最多 16 字）" data-i18n-ph="preset_ph">
+          <button class="primary" id="prsavebtn" data-i18n="preset_save_new">保存当前</button>
+        </div>
+      </div>
+    </div>
     <button id="randjoin" data-i18n="rand_btn">随机加入</button>
     <button class="primary" id="refresh" data-i18n="refresh">刷新</button>
     <button id="upgrade" data-i18n="upgrade" disabled>升级</button>
@@ -2134,11 +3052,28 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
   <div class="row">
     <span class="tag" data-i18n="front">战线</span>
     <div class="grp" id="fronts"></div>
-    <span class="tag" data-i18n="region" style="margin-left:8px">地区</span>
-    <div class="grp" id="regions"></div>
-    <span class="tag" data-i18n="plat" style="margin-left:8px">平台</span>
-    <div class="grp" id="plats"></div>
-    <div class="grp" id="osgrp" style="margin-left:2px"></div>
+    <div class="eddd" id="rddd">
+      <button id="rbtn"><span data-i18n="region_btn">地区选择</span> ▾</button>
+      <div class="epanel lft" id="rpanel">
+        <div id="rgrid"></div>
+        <div class="efoot" style="display:flex;gap:8px;align-items:center">
+          <span style="flex:1" data-i18n="r_tip">可多选；不勾 = 全部地区</span>
+          <button id="rclear" data-i18n="p_clear">清空</button>
+          <button class="primary" id="rapply" data-i18n="p_apply">应用</button>
+        </div>
+      </div>
+    </div>
+    <div class="eddd" id="plddd">
+      <button id="plbtn"><span data-i18n="plat_btn">平台选择</span> ▾</button>
+      <div class="epanel lft" id="plpanel">
+        <div id="plgrid"></div>
+        <div class="efoot" style="display:flex;gap:8px;align-items:center">
+          <span style="flex:1" data-i18n="pl_tip">可多选；不勾 = 全部平台</span>
+          <button id="plclear" data-i18n="p_clear">清空</button>
+          <button class="primary" id="plapply" data-i18n="p_apply">应用</button>
+        </div>
+      </div>
+    </div>
     <span class="crosswrap"><label class="chip" id="c-cross" data-i18n="c_cross">开启跨平台功能的房主</label>
       <div class="crossmenu"><div class="crossbox">
         <div class="crosstip2" data-i18n="cross_tip">当房主开启 跨平台 功能之后，只允许同样开启 跨平台 功能的玩家进入，且不分辨客机和主机是否为同平台</div>
@@ -2149,30 +3084,35 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <div class="bybox">
       <span class="byline">By <b>QLongYan</b></span>
       <div class="bybtns">
-        <button class="chip atc" id="attach" data-i18n="attach_game"
-                title="勾选后：游戏从 Steam 启动时，搜索器会自动打开">依附游戏自动启动</button>
-        <button class="shr primary" id="share" data-i18n="share_btn">分享</button>
+        <button class="primary" id="launchgame" data-i18n="launch_btn">启动游戏</button>
+        <button class="shr primary" id="share" data-i18n="share_btn">分享与反馈</button>
+      </div>
+      <div class="sidebtns">
+        <select id="zoom" title="界面缩放"></select>
+        <button id="sideopen" data-i18n="side_open">展开侧栏 ▾</button>
       </div>
     </div>
   </div>
   <div class="row">
     <label class="chip" id="c-nosession" data-i18n="c_nosession">隐藏无会话房</label>
     <label class="chip" id="c-hidefull" data-i18n="c_hidefull">隐藏满员</label>
-    <label class="chip" id="c-hidefail" data-i18n="c_hidefail">隐藏进不去的房</label>
+    <label class="chip on" id="c-hidefail" data-i18n="c_hidefail" data-tipkey="c_hidefail_tip">隐藏进不去的房</label>
     <label class="chip" id="c-sos" data-i18n="c_sos">只看 SOS 房</label>
     <label class="chip on" id="c-public" data-i18n="c_public">只看公开房</label>
   </div>
+  <div class="statbar" id="note"></div>
 </header>
 <div id="prog"><div class="pbar"><i id="pfill"></i></div><div class="ptxt" id="ptxt"></div></div>
 <div id="err"></div>
-<div class="note" id="note"></div>
-  <div class="tipbar" data-i18n="tip_delay">由于 steam 端和箭头服务器之间有延迟，刷新后请等 4–5 秒再点「加入」，避免进错房间</div>
 <main><div id="list" class="empty" data-i18n="loading">正在查询…</div></main>
+</div>
+<aside id="side"><iframe id="sideframe" src="/side?embed=1" scrolling="yes"></iframe></aside>
+</div>
 <div id="dlprog">
   <div class="dlhead"><span id="dltitle" data-i18n="dl_title">正在下载更新包</span><span class="dlpct" id="dlpct"></span></div>
   <div class="dllinks">
     <span data-i18n="dl_links_tip">下载慢或更新失败，可到这些地方手动下载：</span><br>
-    <a href="https://space.bilibili.com/38739761?spm_id_from=333.788.0.0" target="_blank"
+    <a href="https://space.bilibili.com/38739761" target="_blank"
        rel="noopener" data-i18n="dl_link_bili">B站个人主页</a>
     <a href="https://github.com/QLongYan/HD2LobbyBrowser.git" target="_blank"
        rel="noopener" data-i18n="dl_link_gh">GitHub 下载</a>
@@ -2205,10 +3145,12 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <p class="mnote" style="display:block" data-i18n="first_body">搜索器会占用《绝地潜兵2》的 Steam AppID。先开搜索器的话，Steam 会认为游戏已经在运行，从 Steam 点「开始游戏」就没有反应。
 
 推荐顺序：① 先从 Steam 启动游戏 → ② 再打开搜索器。
-或者点右下角「依附游戏自动启动」，把搜索器绑到 Steam 启动项上，以后启动游戏时会自动打开它。</p>
+或者点右上角「依附游戏自动启动」，把搜索器绑到 Steam 启动项上，以后启动游戏时会自动打开它。
+
+提示：「随游戏关闭而自动关闭软件」默认开启——关掉游戏后搜索器会一并自动退出；不想自动退出可在「依附游戏自动启动」窗口里关掉。</p>
     <div class="mfoot">
-      <button id="fattach" data-i18n="first_attach">去设置依附</button>
-      <button class="primary" id="fok" data-i18n="first_ok">知道了</button>
+      <button class="primary" id="flaunch" data-i18n="first_launch">启动游戏</button>
+      <button id="fok" data-i18n="first_ok">知道了</button>
     </div>
   </div>
 </div>
@@ -2247,6 +3189,41 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     </div>
   </div>
 </div>
+<div class="modal" id="lgmodal">
+  <div class="mbox lgbox">
+    <div class="lghead">
+      <div class="ntitle" data-i18n="lg_title">启动游戏</div>
+      <button class="lgx" id="lgx" aria-label="close">✕</button>
+    </div>
+    <div class="lgtip" id="lgtip"><span class="lgtipb">!</span><span data-i18n="lg_notice">启动游戏时，本软件会短暂消失一下，游戏启动后会自动重新打开。</span></div>
+    <p class="mnote" data-i18n="lg_note" style="display:block"></p>
+    <div class="lgmem" id="lgmem" style="display:none">
+      <div class="lgmemh"><span data-i18n="lg_mem_title">内存优化</span><span id="lgmemstate"></span></div>
+      <p class="mnote" data-i18n="lg_mem_note" style="display:block"></p>
+      <div class="pbar lgbar" id="lgmembar"><i id="lgmemfill"></i></div>
+    </div>
+    <div class="lgstage"><span id="lgstagetxt"></span><span id="lgpct">0%</span></div>
+    <div class="pbar lgbar" id="lgbarmain"><i id="lgfill"></i></div>
+    <div class="lgfoot">
+      <button id="autoquit" class="aqbtn" aria-pressed="false" data-i18n="autoquit_btn">随游戏关闭而自动关闭软件</button>
+      <span style="flex:1"></span>
+      <button class="primary" id="lgok" style="display:none" data-i18n="lg_close">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="memodal">
+  <div class="mbox sbox">
+    <div class="ntitle" data-i18n="memopt_title">内存优化</div>
+    <p class="mnote memdesc" data-i18n="memopt_desc"></p>
+    <div class="memrow">
+      <button class="primary" id="memopt_now" data-i18n="memopt_now">立即优化</button>
+      <button class="chip" id="memopt_auto" data-i18n="memopt_auto" aria-pressed="false"></button>
+    </div>
+    <div class="pbar mbar" id="memopt_bar" style="display:none"><i id="memopt_fill"></i></div>
+    <div id="memopt_stat"></div>
+    <div class="mfoot" style="margin-top:12px"><button class="primary" id="memopt_close" data-i18n="memopt_close">关闭</button></div>
+  </div>
+</div>
 <div class="modal" id="amodal">
   <div class="mbox sbox">
     <div class="ntitle" data-i18n="attach_title">依附游戏自动启动</div>
@@ -2270,7 +3247,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
     <div class="srow">
       <span class="slabel" data-i18n="share_bili">B站视频</span>
       <input class="surl" id="surl_bili" readonly
-             value="https://space.bilibili.com/38739761?spm_id_from=333.788.0.0">
+             value="https://space.bilibili.com/38739761">
       <button class="scopy" data-copy="surl_bili" data-i18n="share_copy">复制链接</button>
     </div>
     <div class="srow">
@@ -2293,6 +3270,7 @@ tr.mine:hover td{background:rgba(200,161,58,.16)}
   </div>
 </div>
 <div id="tipbox"></div>
+<div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);
 const REGION_RANK={AS:1,OC:2,ME:3,EU:4,NA:5,SA:6,AF:7};
@@ -2322,6 +3300,10 @@ function applyI18n(){
   document.documentElement.lang = LANG==='zh'?'zh-CN':'en';
   $('#lang').textContent=T('lang_btn');
   syncMission(); syncEnv(); syncVar(); updatePbtn(); updateDBtn();
+  updateRegionBtn(); updatePlatBtn();
+  updateSideBtn();
+  if($('#zoom')) $('#zoom').title=T('zoom_tip');
+  if($('#refresh')) $('#refresh').title=T('tip_delay');
 }
 function chips(box, list, set){
   box.innerHTML='';
@@ -2341,10 +3323,75 @@ function chips(box, list, set){
 }
 function buildChips(){
   chips($('#fronts'), FRONTS, fronts);
-  chips($('#regions'), REGIONS, regions);
-  chips($('#plats'), PLATS, plats);
-  chips($('#osgrp'), OSS, osSel);
 }
+/* ---------- 地区选择（下拉面板，多选） ---------- */
+let draftRegion=new Set();
+function updateRegionBtn(){
+  const b=$('#rbtn'); if(!b) return;
+  if(!regions.size){ b.innerHTML='<span>'+T('region_btn')+'</span> ▾'; b.classList.remove('on'); return; }
+  b.classList.add('on');
+  b.innerHTML='<span>'+T('region_btn')+'：'+regions.size+'</span> ▾';
+}
+function buildRegionPanel(){
+  const box=$('#rgrid'); if(!box) return; box.innerHTML='';
+  REGIONS.forEach(([v,key])=>{
+    const el=document.createElement('label');
+    el.className='eitem'+(draftRegion.has(v)?' on':'');
+    const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=draftRegion.has(v);
+    cb.onchange=()=>{ if(cb.checked) draftRegion.add(v); else draftRegion.delete(v); el.classList.toggle('on', cb.checked); };
+    const nm=document.createElement('span'); nm.className='ename'; nm.textContent=T(key);
+    el.appendChild(cb); el.appendChild(nm);
+    box.appendChild(el);
+  });
+}
+function applyRegion(){
+  regions.clear(); draftRegion.forEach(v=>regions.add(v));
+  updateRegionBtn(); closePanels(''); load();
+}
+$('#rbtn').onclick=e=>{
+  e.stopPropagation();
+  const p=$('#rpanel');
+  if(p.classList.contains('open')) p.classList.remove('open');
+  else { closePanels('rpanel'); draftRegion=new Set(regions); buildRegionPanel(); p.classList.add('open'); }
+};
+$('#rclear').onclick=e=>{ e.stopPropagation(); draftRegion.clear(); buildRegionPanel(); };
+$('#rapply').onclick=e=>{ e.stopPropagation(); applyRegion(); };
+/* ---------- 平台选择（私服 / PC / PS / Xbox，多选；跨平台 chip 留在面板外） ---------- */
+let draftPlat=new Set();
+const PLAT_ALL=[['private','p_private'],['steam','p_pc'],['psn','p_ps'],['xbox','p_xbox']];
+function platOn(k){ return k==='private' ? plats.has('private') : osSel.has(k); }
+function updatePlatBtn(){
+  const b=$('#plbtn'); if(!b) return;
+  const n=plats.size+osSel.size;
+  if(!n){ b.innerHTML='<span>'+T('plat_btn')+'</span> ▾'; b.classList.remove('on'); return; }
+  b.classList.add('on');
+  b.innerHTML='<span>'+T('plat_btn')+'：'+n+'</span> ▾';
+}
+function buildPlatPanel(){
+  const box=$('#plgrid'); if(!box) return; box.innerHTML='';
+  PLAT_ALL.forEach(([v,key])=>{
+    const el=document.createElement('label');
+    el.className='eitem'+(draftPlat.has(v)?' on':'');
+    const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=draftPlat.has(v);
+    cb.onchange=()=>{ if(cb.checked) draftPlat.add(v); else draftPlat.delete(v); el.classList.toggle('on', cb.checked); };
+    const nm=document.createElement('span'); nm.className='ename'; nm.textContent=T(key);
+    el.appendChild(cb); el.appendChild(nm);
+    box.appendChild(el);
+  });
+}
+function applyPlat(){
+  plats.clear(); osSel.clear();
+  draftPlat.forEach(k=>{ if(k==='private') plats.add('private'); else osSel.add(k); });
+  updatePlatBtn(); closePanels(''); load();
+}
+$('#plbtn').onclick=e=>{
+  e.stopPropagation();
+  const p=$('#plpanel');
+  if(p.classList.contains('open')) p.classList.remove('open');
+  else { closePanels('plpanel'); draftPlat=new Set(); PLAT_ALL.forEach(([v])=>{ if(platOn(v)) draftPlat.add(v); }); buildPlatPanel(); p.classList.add('open'); }
+};
+$('#plclear').onclick=e=>{ e.stopPropagation(); draftPlat.clear(); buildPlatPanel(); };
+$('#plapply').onclick=e=>{ e.stopPropagation(); applyPlat(); };
 ['c-nosession','c-hidefull','c-hidefail','c-public','c-sos'].forEach(id=>{
   if(!document.getElementById(id)) return;
   const el=document.getElementById(id);
@@ -2372,21 +3419,76 @@ function collectPreset(){
     fronts: [...fronts], regions: [...regions], plats: [...plats], os: [...osSel],
     missions: [...missionSel], missionExclude: missionExclude, env: [...envSel], envExclude: envExclude, vars: [...varSel], varExclude: varExclude, tagExclude: tagExclude, diffs: [...diffSet], chips: chips,
     sort: {key: sortKey, dir: sortDir},
+    side: !!SIDE_ON,
     cross: crossMode,
     rand: {min: randMin, max: randMax}
   };
 }
-async function savePreset(){
-  const btn=$('#savepreset'); const label=btn.textContent;
-  btn.disabled=true;
-  try{
-    const r=await fetch('/api/preset',{method:'POST',headers:{'Content-Type':'application/json'},
-                                       body: JSON.stringify(collectPreset())});
-    const d=await r.json();
-    btn.textContent=d.ok ? T('preset_saved') : T('preset_fail');
-  }catch(e){ btn.textContent=T('preset_fail'); }
-  setTimeout(()=>{ btn.textContent=label; btn.disabled=false; }, 1600);
+/* ---------- 多预设（最多 9 个；presets.json 存列表，preset.json 仍是「当前生效」那份） ---------- */
+let PRESET_LIST=[], PRESET_ACTIVE='';
+function paintPresetList(){
+  const box=$('#prlist'); if(!box) return; box.innerHTML='';
+  if(!PRESET_LIST.length){
+    const e=document.createElement('div'); e.className='mfoot'; e.style.borderTop='0'; e.textContent=T('preset_empty');
+    box.appendChild(e); return;
+  }
+  PRESET_LIST.forEach(name=>{
+    const row=document.createElement('div');
+    row.className='prrow'+(name===PRESET_ACTIVE?' on':'');
+    const nm=document.createElement('span'); nm.className='pname'; nm.textContent=name;
+    row.appendChild(nm);
+    if(name===PRESET_ACTIVE){ const c=document.createElement('span'); c.className='pcur'; c.textContent=T('preset_cur'); row.appendChild(c); }
+    const del=document.createElement('span'); del.className='pdel'; del.textContent='✕';
+    del.onclick=async ev=>{
+      ev.stopPropagation();
+      if(!confirm(T('preset_del_confirm').replace('{n}',name))) return;
+      await presetPost({action:'delete', name});
+    };
+    row.appendChild(del);
+    row.onclick=async()=>{
+      const d=await presetPost({action:'activate', name});
+      if(d && d.ok){
+        if(d.data) applyPreset(d.data);
+        closePanels(''); load();
+      }
+    };
+    box.appendChild(row);
+  });
 }
+async function loadPresets(){
+  try{
+    const d=await (await fetch('/api/presets')).json();
+    PRESET_LIST=d.items||[]; PRESET_ACTIVE=d.active||'';
+  }catch(e){ PRESET_LIST=[]; PRESET_ACTIVE=''; }
+  paintPresetList();
+}
+async function presetPost(body){
+  try{
+    const r=await fetch('/api/presets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!d.ok){
+      alert(d.error==='full'?T('preset_full'):(d.error==='noname'?T('preset_need_name'):T('preset_fail')));
+      return d;
+    }
+    PRESET_LIST=d.items||PRESET_LIST; PRESET_ACTIVE=d.active||PRESET_ACTIVE;
+    paintPresetList();
+    return d;
+  }catch(e){ alert(T('preset_fail')); return {ok:false}; }
+}
+$('#prbtn').onclick=e=>{
+  e.stopPropagation();
+  const p=$('#prpanel');
+  if(p.classList.contains('open')) p.classList.remove('open');
+  else { closePanels('prpanel'); loadPresets(); if(!$('#prname').value) $('#prname').value=PRESET_ACTIVE||''; p.classList.add('open'); }
+};
+$('#prsavebtn').onclick=async e=>{
+  e.stopPropagation();
+  const name=($('#prname').value||'').trim().slice(0,16);
+  if(!name){ alert(T('preset_need_name')); return; }
+  const d=await presetPost({action:'save', name, data: collectPreset()});
+  if(d && d.ok) $('#prname').value='';
+};
+$('#prname').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#prsavebtn').click(); } };
 function applyPreset(p){
   if(!p || typeof p!=='object') return false;
   try{
@@ -2411,11 +3513,11 @@ function applyPreset(p){
     setCross(p.cross || ((chips && chips['c-cross']) ? 'only' : ''));
     if(p.sort && p.sort.key){ sortKey=p.sort.key; sortDir=(p.sort.dir===-1)?-1:1; }
     if(p.rand && typeof p.rand==='object'){ randMin=p.rand.min; randMax=p.rand.max; }
-    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); syncMission(); syncEnv(); syncVar(); buildFollowMenu(); randSync();
+    if(typeof p.side==='boolean'){ SIDE_ON=!!p.side; applySide(); } else { updateSideBtn(); }
+    buildChips(); fillPlanets(); updatePbtn(); updateDBtn(); updateRegionBtn(); updatePlatBtn(); syncMission(); syncEnv(); syncVar(); buildFollowMenu(); randSync();
     return true;
   }catch(e){ return false; }
 }
-$('#savepreset').onclick=e=>{ e.preventDefault(); savePreset(); };
 let nameHash='';
 function openNameModal(h){
   nameHash=(h||'').toLowerCase();
@@ -2539,7 +3641,7 @@ $('#dlrestart').onclick=async()=>{
     }catch(e){}
   }
 };
-$('#upgrade').onclick=async()=>{
+async function startUpgrade(){
   const btn=$('#upgrade'); const label=btn.textContent;
   btn.disabled=true; btn.textContent=T('upgrading');
   DL_LAST=-1; DL_STALL=Date.now(); DL_WARNED=false;
@@ -2564,7 +3666,8 @@ $('#upgrade').onclick=async()=>{
     dlFail(false);
   }catch(e){ clearInterval(poll); dlFail(false); }
   btn.disabled=false; btn.textContent=label;
-};
+}
+$('#upgrade').onclick=()=>startUpgrade();
 let missionSig='';
 function missionCounts(){
   const c={};
@@ -2641,7 +3744,7 @@ function buildEnvPanel(){
   });
   syncEnv();
 }
-const PANEL_IDS=['ppanel','vpanel','epanel','mpanel','dpanel'];
+const PANEL_IDS=['ppanel','vpanel','epanel','mpanel','dpanel','rpanel','plpanel','prpanel'];
 function closePanels(except){
   PANEL_IDS.forEach(id=>{ if(id!==except){ const el=document.getElementById(id); if(el) el.classList.remove('open'); } });
 }
@@ -2790,6 +3893,12 @@ document.addEventListener('click', e=>{
   if(vdd && !vdd.contains(e.target)) $('#vpanel').classList.remove('open');
   const ddd=document.getElementById('dddd');
   if(ddd && !ddd.contains(e.target)) $('#dpanel').classList.remove('open');
+  const rdd=document.getElementById('rddd');
+  if(rdd && !rdd.contains(e.target)) $('#rpanel').classList.remove('open');
+  const pldd=document.getElementById('plddd');
+  if(pldd && !pldd.contains(e.target)) $('#plpanel').classList.remove('open');
+  const prdd=document.getElementById('prdd');
+  if(prdd && !prdd.contains(e.target)) $('#prpanel').classList.remove('open');
 });
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closePanels(''); });
 let planetSet=new Set(), draftPlanet=new Set(), curFront='', curSector='';
@@ -2951,6 +4060,16 @@ function buildDiffPanel(){
   });
 }
 function applyDiff(){ diffSet=new Set(draftDiff); updateDBtn(); closePanels(''); load(); }
+/* 粘顶偏移：表头（含统计条）高度 → thead 吸顶位置；thead 高度 → 自己房间行吸顶位置 */
+function syncSticky(){
+  const h=document.querySelector('header');
+  const th=document.querySelector('#list table thead');
+  const r=document.documentElement.style;
+  r.setProperty('--stick', (h?h.offsetHeight:0)+'px');
+  r.setProperty('--headh', (th?th.offsetHeight:0)+'px');
+  try{ syncSideHeight(); }catch(e){}
+}
+window.addEventListener('resize', ()=>{ if(SIDE_ON){ applySideLayout(); try{ syncSideState(); }catch(e){} } else syncSticky(); });
 function ago(s){
   if(s==null) return '-';
   if(s<60) return s+T('ago_s');
@@ -3012,6 +4131,7 @@ function stopProgress(){
   setTimeout(()=>{ $('#prog').style.display='none'; $('#pfill').style.width='0'; }, 500);
 }
 async function load(){
+  if(LG.open) return;                         // 启动弹窗期间不发起新扫描
   const q=new URLSearchParams();
   if(planetSet.size) q.set('planets', [...planetSet].join(','));
   if(fronts.size) q.set('fronts', [...fronts].join(','));
@@ -3021,6 +4141,7 @@ async function load(){
   q.set('public', chipOn('c-public')?'1':'0');
   if(osSel.size) q.set('plat', [...osSel].join(','));
   q.set('hidefull', chipOn('c-hidefull')?'1':'0');
+  q.set('hidefail', chipOn('c-hidefail')?'1':'0');
   $('#state').textContent=T('state_query'); $('#err').innerHTML='';
   loadTime='';
   startProgress();
@@ -3029,14 +4150,14 @@ async function load(){
     const r=await fetch('/api/lobbies?'+q.toString());
     const d=await r.json();
     stopProgress();
+    if(d && d.canceled){ $('#state').textContent=T('state_ready'); return; }
     if(!d.ok){ $('#err').innerHTML='<div class="err">'+d.error+'</div>'; $('#state').textContent=T('state_fail'); return; }
     rooms=d.rooms;
     warReady=!!d.war;
     loadTime=new Date().toLocaleTimeString();
+    LAST_SCAN={n:(d.queried||1), got:(d.scanned_ids!=null?d.scanned_ids:d.count)};
     render();
     watchEnrich();
-    $('#note').textContent = T('note_scan').replace('{n}',d.queried||1)
-        .replace('{got}',d.scanned_ids||d.count).replace('{kept}',d.count) + ' ' + T('note');
   }catch(e){ stopProgress(); $('#err').innerHTML='<div class="err">'+e+'</div>'; }
 }
 /* 平台/房主名在后台补：每 0.9s 拉增量，变了才重排 */
@@ -3128,12 +4249,14 @@ function render(){
   }
   if(loadTime) $('#state').innerHTML='<span class="ok">'+rows.length+' '+T('state_rooms')+'</span>'
       +' · '+loadTime;
-  if(!rows.length){ $('#list').className='empty'; $('#list').textContent=T('empty'); return; }
+  paintStat(rows.length);
+  if(!rows.length){ $('#list').className='empty'; $('#list').textContent=T('empty'); syncSticky(); return; }
   $('#list').className='';
   const diffs = LANG==='zh'?DIFFCN:DIFFEN;
   const regs = LANG==='zh'?REGIONCN:REGIONEN;
   const fname={'Terminids':T('f_term'),'Automatons':T('f_auto'),'Illuminate':T('f_illu')};
   let h='<table><thead><tr>'
+    +'<th class="rkth">#</th>'
     +'<th data-k="planet">'+T('th_planet')+arrow('planet')+'</th>'
     +'<th data-k="front">'+T('th_front')+arrow('front')+'</th>'
     +'<th data-k="diff">'+T('th_diff')+arrow('diff')+'</th>'
@@ -3148,11 +4271,11 @@ function render(){
     +'<th data-k="sos">'+T('th_sos')+arrow('sos')+'</th>'
     +'<th data-k="age">'+T('th_age')+arrow('age')+'</th>'
     +'<th></th></tr></thead><tbody>';
-  rows.forEach(r=>{
+  rows.forEach((r,idx)=>{
     const pct=Math.min(100, r.members/(r.limit||4)*100);
     const mine=(r.lobby===selfLobby);
-    const btn = mine ? '<span class="tag">'+T('you_here')+'</span>'
-      : '<button class="primary" onclick="join(\''+r.lobby+'\',\''+r.host+'\',this)">'+T('join')+'</button>';
+    const btn = mine ? '<span class="youb">'+T('you_here')+'</span>'
+      : '<button class="primary" title="'+esc(T('tip_delay'))+'" onclick="join(\''+r.lobby+'\',\''+r.host+'\',this)">'+T('join')+'</button>';
     const fcls={'Terminids':'f-term','Automatons':'f-auto','Illuminate':'f-illu'}[r.faction]||'f-none';
     const ftxt=fname[r.faction]||'—';
     const host=r.host_name?r.host_name:(r.kind==='steam'?'<span class="tag">—</span>':'<span class="tag">'+T('cross')+'</span>');
@@ -3162,7 +4285,8 @@ function render(){
     const vname = varLabel(r);
     const sub = [sname, ename, vname].filter(Boolean).join(' · ');
     const subtip = T('map_cell_tip') + ' / ' + T('var_cell_tip');
-    h+='<tr'+(mine?' class="mine"':'')+'><td><div class="planet">'+pname+'</div><div class="sub" title="'+subtip+'">'+sub+'</div></td>'
+    h+='<tr'+(mine?' class="mine"':'')+'><td class="rkc"><span class="rk">'+(idx+1)+'</span></td>'
+      +'<td><div class="planet">'+pname+'</div><div class="sub" title="'+subtip+'">'+sub+'</div></td>'
       +'<td><span class="fbadge '+fcls+'">'+ftxt+'</span></td>'
       +'<td><span class="diff d'+r.diff+(r.diff_guess?' guess':'')+'" title="'+(r.diff_guess?T('diff_guess_tip'):'')+'">'+(r.diff?diffs[r.diff]:T('diff0'))+(r.diff_guess?' *':'')+'</span></td>'
       +'<td class="num"><span class="bar"><i style="width:'+pct+'%"></i></span>'+r.members+' / '+(r.limit||4)+'</td>'
@@ -3190,6 +4314,7 @@ function render(){
       render();
     };
   });
+  syncSticky();
 }
 async function join(lobby,host,btn){
   btn.textContent=T('joining'); btn.disabled=true;
@@ -3217,30 +4342,46 @@ $('#quit').onclick=async()=>{
   doQuit();
 };
 $('#refresh').onclick=load;
-/* ---------- 依附游戏自动启动（写 Steam 启动选项） ---------- */
+/* ---------- 依附游戏自动启动（高级侧栏按钮触发；弹窗内不再含自动关闭开关） ---------- */
+function syncSideAttach(){
+  try{
+    const f=$('#sideframe');
+    if(f && f.contentWindow && f.contentWindow.sideSyncAttach) f.contentWindow.sideSyncAttach();
+  }catch(e){}
+}
 async function initAttach(){
   try{
     const d=await (await fetch('/api/attach')).json();
-    $('#attach').classList.toggle('on', !!d.on);
-    if($('#aargs')) $('#aargs').value = d.args || '';
-    if($('#acmd')) $('#acmd').value = d.cmd || '';
-  }catch(e){}
-}
-async function saveAttachArgs(){
-  const v=($('#aargs').value||'').trim();
-  const on=$('#attach').classList.contains('on');
-  try{
-    const d=await (await fetch('/api/attach?args='+encodeURIComponent(v)+(on?'&on=1':''))).json();
-    if(d.cmd) $('#acmd').value = d.cmd;
-    if(on && !d.ok) openAttachHelp(d.cmd || '');
+    if($('#aargs')) $('#aargs').value=d.args||'';
+    if($('#acmd')) $('#acmd').value=d.cmd||'';
   }catch(e){}
 }
 function openAttachHelp(cmd){
-  $('#acmd').value = cmd || '';
+  const el=$('#acmd'); if(!el) return;
+  if(cmd) el.value=cmd;
   $('#amodal').classList.add('open');
+  fetch('/api/attach').then(r=>r.json()).then(d=>{
+    if(!cmd && d.cmd) el.value=d.cmd;
+    if($('#aargs')) $('#aargs').value=d.args||'';
+  }).catch(()=>{});
 }
-$('#aok').onclick=()=>$('#amodal').classList.remove('open');
-$('#amodal').addEventListener('click',e=>{ if(e.target===$('#amodal')) $('#amodal').classList.remove('open'); });
+window.openAttachHelp=openAttachHelp;
+async function saveAttachArgs(){
+  const v=($('#aargs').value||'').trim();
+  let on=false;
+  try{ const cur=await (await fetch('/api/attach')).json(); on=!!cur.on; }catch(e){}
+  try{
+    const d=await (await fetch('/api/attach?args='+encodeURIComponent(v)+(on?'&on=1':''))).json();
+    if(d.cmd) $('#acmd').value=d.cmd;
+    if(on && !d.ok) openAttachHelp(d.cmd||'');
+    syncSideAttach();
+  }catch(e){}
+}
+function closeAttachModal(){ $('#amodal').classList.remove('open'); syncSideAttach(); }
+$('#aok').onclick=closeAttachModal;
+$('#amodal').addEventListener('click',e=>{ if(e.target===$('#amodal')) closeAttachModal(); });
+$('#aargs').onchange=saveAttachArgs;
+$('#aargs').onblur=saveAttachArgs;
 $('#acopy').onclick=()=>{
   const el=$('#acmd'); const b=$('#acopy');
   const done=()=>{ const old=b.textContent; b.classList.add('ok'); b.textContent=T('share_copied');
@@ -3251,32 +4392,257 @@ $('#acopy').onclick=()=>{
     else fallback();
   }catch(e){ fallback(); }
 };
-$('#attach').onclick=async()=>{
-  const b=$('#attach');
+initAttach();
+
+/* ---------- 自动关闭开关 / 启动游戏 / 内存优化（V37 修订 11） ---------- */
+let LG={open:false,active:false,stage:'',poll:null,canceling:false,refreshing:false};
+function paintAutoquit(on){
+  const b=$('#autoquit'); if(!b) return;
+  b.classList.toggle('on', !!on);
+  b.setAttribute('aria-pressed', on?'true':'false');
+}
+async function initAutoquit(){
+  try{ const d=await (await fetch('/api/autoquit')).json(); paintAutoquit(!!d.autoquit); }catch(e){}
+}
+$('#autoquit').onclick=async()=>{
+  const b=$('#autoquit');
   const on=!b.classList.contains('on');
-  b.classList.toggle('on', on);
   try{
-    const d=await (await fetch('/api/attach?on='+(on?1:0))).json();
-    if(!d.ok){
-      b.classList.toggle('on', !on);
-      openAttachHelp(d.cmd || '');
+    const d=await (await fetch('/api/autoquit?on='+(on?1:0))).json();
+    paintAutoquit(!!d.autoquit);
+  }catch(e){ paintAutoquit(on); }
+};
+initAutoquit();
+function toast(msg, ms){
+  const el=$('#toast'); if(!el) return;
+  if(!msg){ el.classList.remove('on'); return; }
+  el.textContent=msg; el.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t=setTimeout(()=>{ el.classList.remove('on'); }, ms||2600);
+}
+function escHtml(t){ return String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n>=1024*1024*1024) return (n/1024/1024/1024).toFixed(1)+' GB';
+  if(n>=1024*1024) return Math.round(n/1024/1024)+' MB';
+  return Math.round(n/1024)+' KB';
+}
+/* 游戏已在运行时禁用「启动游戏」 */
+let GAME_RUN=false;
+async function refreshGameRunning(){
+  try{ const d=await (await fetch('/api/game_running')).json(); GAME_RUN=!!d.running; }catch(e){}
+  const b=$('#launchgame'); if(!b) return;
+  b.disabled=GAME_RUN || LG.active;
+  b.title=GAME_RUN?T('lg_err_running'):'';
+}
+
+/* ---------- 内存优化弹窗（高级侧栏「内存优化」按钮打开） ---------- */
+let MEMOPT_POLL=null;
+function paintMemopt(d){
+  const auto=$('#memopt_auto');
+  if(auto){ auto.classList.toggle('on', !!d.auto); auto.setAttribute('aria-pressed', d.auto?'true':'false'); }
+  const btn=$('#memopt_now'), bar=$('#memopt_bar'), st=$('#memopt_stat');
+  if(btn) btn.disabled=!!d.running;
+  if(bar){ bar.style.display=d.running?'block':'none'; bar.classList.toggle('indet', !!d.running); }
+  if(st){
+    st.className='';
+    if(d.running){
+      st.textContent=(d.phase==='elevate')?T('memopt_elev'):T('memopt_working');
       return;
     }
-    b.classList.toggle('on', !!d.on);
-  }catch(e){
-    b.classList.toggle('on', !on);
+    if(d.error==='canceled'){ st.classList.add('err'); st.textContent=T('memopt_canceled'); return; }
+    if(d.error){ st.classList.add('err'); st.textContent=T('memopt_failed'); return; }
+    if(d.done){
+      st.classList.add('ok');
+      st.textContent=(d.delta>0)?T('memopt_ok_add').replace('{x}', fmtBytes(d.delta)):T('memopt_ok_same');
+    }
   }
+}
+async function loadMemopt(){
+  try{
+    const d=await (await fetch('/api/memopt')).json();
+    paintMemopt(d);
+    if(d.running){ if(!MEMOPT_POLL) MEMOPT_POLL=setInterval(loadMemopt, 350); }
+    else if(MEMOPT_POLL){ clearInterval(MEMOPT_POLL); MEMOPT_POLL=null; }
+  }catch(e){}
+}
+async function openMemopt(){
+  const m=$('#memodal'); if(!m) return;
+  m.classList.add('open');
+  await loadMemopt();
+}
+window.openMemopt=openMemopt;
+$('#memopt_close').onclick=()=>{
+  $('#memodal').classList.remove('open');
+  if(MEMOPT_POLL){ clearInterval(MEMOPT_POLL); MEMOPT_POLL=null; }
 };
-initAttach();
+$('#memodal').addEventListener('click',e=>{ if(e.target===$('#memodal')) $('#memopt_close').onclick(); });
+$('#memopt_auto').onclick=async()=>{
+  const b=$('#memopt_auto'); const on=!b.classList.contains('on');
+  try{ const d=await (await fetch('/api/memopt?auto='+(on?1:0))).json(); paintMemopt(d); }catch(e){}
+};
+$('#memopt_now').onclick=async()=>{
+  try{
+    await fetch('/api/memopt',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    await loadMemopt();
+    if(!MEMOPT_POLL) MEMOPT_POLL=setInterval(loadMemopt, 350);
+  }catch(e){}
+};
+
+/* ---------- 启动游戏：内存优化(可选) → 弹窗可取消 → 起中继 → 主程序退出 → 中继等 Steam 放行 → rungameid → 等游戏 → 5 秒 → 重开搜索器 ---------- */
+function lgStageText(d){
+  const st=d.stage;
+  if(st==='prep') return T('lg_st_prep');
+  if(st==='memopt'){
+    const ph=d.memopt_phase||'';
+    if(ph==='elevate') return T('lg_st_memopt_elev');
+    if(ph==='work'||ph==='cmd:2'||ph==='cmd:3'||ph==='cmd:4') return T('lg_st_memopt_work');
+    return T('lg_st_memopt_prep');
+  }
+  if(st==='stopping') return T('lg_st_stop');
+  if(st==='switching') return T('lg_st_switch');
+  if(st==='starting') return T('lg_st_start');
+  if(st==='waiting') return T('lg_st_wait');
+  if(st==='grace') return T('lg_st_grace').replace('{s}', Math.max(1, Math.ceil(Number(d.wait_left)||0)));
+  if(st==='restoring') return T('lg_st_restore');
+  if(st==='restored') return T('lg_st_restored');
+  if(st==='restarting') return T('lg_st_restarting');
+  if(st==='exiting') return T('lg_st_exiting');
+  if(st==='canceling') return T('lg_st_cancel');
+  if(st==='canceled') return T('lg_canceled');
+  if(st==='failed') return '';
+  return T('lg_st_prep');
+}
+function paintLaunch(d){
+  const active=!!d.active;
+  LG.stage=d.stage||'';
+  if(LG.active!==active){
+    LG.active=active;
+    const b=$('#launchgame'); if(b) b.disabled=active || GAME_RUN;
+  }
+  const mb=$('#lgmem');
+  if(mb) mb.style.display=d.memopt?'block':'none';
+  if(d.memopt){
+    const ms=$('#lgmemstate'), mf=$('#lgmemfill'), mbar=$('#lgmembar');
+    let text='', indet=false, width=0;
+    if(d.stage==='memopt'){
+      const ph=d.memopt_phase||'';
+      if(ph==='elevate'){ text=T('lg_st_memopt_elev'); indet=true; }
+      else if(ph==='work'||ph==='cmd:2'||ph==='cmd:3'||ph==='cmd:4'){ text=T('lg_st_memopt_work'); indet=true; }
+      else { text=T('lg_st_memopt_prep'); indet=true; }
+    }else if(d.memopt_state==='done'){
+      text=T('lg_st_memopt_done'); width=100;
+      if(d.memopt_delta>0) text+=' · '+T('memopt_ok_add').replace('{x}', fmtBytes(d.memopt_delta));
+      else text+=' · '+T('memopt_ok_same');
+    }else if(d.memopt_state==='failed'||d.memopt_state==='skipped'){
+      text=T('lg_st_memopt_fail'); width=100;
+    }else{
+      width=100;
+    }
+    if(ms) ms.textContent=text;
+    if(mf) mf.style.width=width+'%';
+    if(mbar) mbar.classList.toggle('indet', indet);
+  }
+  const pct=Math.max(0,Math.min(100,Number(d.pct)||0));
+  const fill=$('#lgfill'); if(fill) fill.style.width=pct+'%';
+  const bar=$('#lgbarmain'); if(bar) bar.classList.toggle('indet', d.stage==='waiting');
+  const pe=$('#lgpct'); if(pe) pe.textContent=Math.round(pct)+'%';
+  const txt=$('#lgstagetxt');
+  if(txt){
+    if(LG.canceling && d.active){
+      txt.textContent=T('lg_st_cancel');
+    }else if(d.stage==='failed'){
+      const key='lg_err_'+(d.error||'restore');
+      txt.innerHTML='<span class="lgerr">'+escHtml(T(key))+'</span>';
+    }else{
+      txt.textContent=lgStageText(d);
+    }
+  }
+  const ok=$('#lgok');
+  if(ok) ok.style.display=(!active && (d.stage==='failed'||d.stage==='canceled'))?'inline-block':'none';
+  const x=$('#lgx'); if(x) x.disabled=(d.stage==='exiting');
+}
+function stopLaunchPoll(){ if(LG.poll){ clearInterval(LG.poll); LG.poll=null; } }
+function closeLaunchModal(){
+  stopLaunchPoll();
+  const m=$('#lgmodal'); if(m) m.classList.remove('open');
+  LG.open=false; LG.active=false; LG.stage=''; LG.canceling=false; LG.refreshing=false;
+  refreshGameRunning();
+}
+async function pollLaunch(){
+  try{
+    const d=await (await fetch('/api/launch_status')).json();
+    paintLaunch(d);
+    if(!d.active && d.stage==='canceled'){
+      stopLaunchPoll();
+      closeLaunchModal();
+      toast(T('lg_canceled'));
+      return;
+    }
+    if(!d.active && (d.stage==='failed'||d.stage==='idle')){
+      stopLaunchPoll();
+      LG.canceling=false;
+      refreshGameRunning();
+    }
+  }catch(e){}
+}
+async function startLaunchFlow(){
+  if(LG.open) return;
+  if(GAME_RUN){ toast(T('lg_err_running')); return; }
+  const m=$('#lgmodal'); if(!m) return;
+  LG.open=true; LG.active=true; LG.canceling=false; LG.refreshing=false;
+  $('#lgmem').style.display='none';
+  $('#lgmemstate').textContent=''; $('#lgmemfill').style.width='0%';
+  $('#lgstagetxt').textContent=T('lg_st_prep');
+  $('#lgpct').textContent='0%'; $('#lgfill').style.width='0%';
+  $('#lgok').style.display='none';
+  const b=$('#launchgame'); if(b) b.disabled=true;
+  m.classList.add('open');
+  let res={ok:false,error:'start'};
+  try{
+    const r=await fetch('/api/launch_game',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    res=await r.json();
+  }catch(e){ res={ok:false,error:'start'}; }
+  if(!res || !res.ok){
+    LG.active=false;
+    paintLaunch({active:false,stage:'failed',error:(res&&res.error)||'start',pct:0,memopt:false,memopt_state:''});
+    refreshGameRunning();
+    return;
+  }
+  if(LG.canceling){                     /* 在 /api/launch_game 返回前就点了 ✕：补发一次取消，避免竞态 */
+    try{ await fetch('/api/launch_cancel',{method:'POST'}); }catch(e){}
+  }
+  if(res.memopt) $('#lgmem').style.display='block';
+  stopLaunchPoll();
+  LG.poll=setInterval(pollLaunch, 200);
+  pollLaunch();
+}
+$('#launchgame').onclick=()=>{ if(!$('#launchgame').disabled) startLaunchFlow(); };
+$('#lgx').onclick=async()=>{
+  if(!LG.open) return;
+  if(LG.stage==='exiting') return;       /* 中继已启动，马上要退出，无法再取消 */
+  if(LG.refreshing){ closeLaunchModal(); return; }
+  if(LG.active){
+    if(LG.canceling) return;
+    LG.canceling=true;
+    const txt=$('#lgstagetxt'); if(txt) txt.textContent=T('lg_st_cancel');
+    try{ await fetch('/api/launch_cancel',{method:'POST'}); }catch(e){}
+    return;
+  }
+  closeLaunchModal();
+};
+$('#lgok').onclick=()=>{ if(!LG.active) closeLaunchModal(); };
+$('#lgmodal').addEventListener('click',e=>{ if(e.target===$('#lgmodal') && !LG.active) closeLaunchModal(); });
+refreshGameRunning();
+setInterval(refreshGameRunning, 2000);
 
 /* ---------- 关注（房主 id + 1-9 标签，本地 follows.json） ---------- */
 let FTAGS=new Array(9).fill(''), FIDS={}, tagSel=new Set();
 function followId(r){
-  // Steam 房主用 SteamID64；跨平台房主用 PlayFab 实体 id（前缀 e:），两者都稳定
+  // Steam 房主用 SteamID64；跨平台房主用 PlayFab 实体 id（前缀 e:，Steam / PS / Xbox 通用）
   if(!r) return '';
   if(r.host) return String(r.host);
-  const p=r.platform||'';
-  if(r.host_entity && (p==='steam'||p==='pc')) return 'e:'+r.host_entity;
+  if(r.host_entity) return 'e:'+String(r.host_entity).toUpperCase();
   return '';
 }
 function applyFollows(d){
@@ -3407,14 +4773,21 @@ document.addEventListener('click',e=>{
 });
 initFollows();
 
-/* ---------- 通用悬停提示 ---------- */
+/* ---------- 通用悬停提示（深色圆角卡片：data-tipkey / data-tip / title 都走这里） ---------- */
 const TIPBOX=$('#tipbox');
 let tipEl=null;
 function hideTip(){ if(tipEl){ tipEl=null; TIPBOX.style.display='none'; } }
+function tipText(el){
+  if(el.hasAttribute('data-tipkey')) return T(el.getAttribute('data-tipkey'));
+  if(el.hasAttribute('data-tip')) return el.getAttribute('data-tip');
+  const t=el.getAttribute('title');
+  if(t){ el.removeAttribute('title'); el.setAttribute('data-tip', t); return t; }
+  return '';
+}
 document.addEventListener('mouseover',e=>{
-  const el=e.target && e.target.closest ? e.target.closest('[data-tipkey]') : null;
+  const el=e.target && e.target.closest ? e.target.closest('[data-tipkey],[data-tip],[title]') : null;
   if(!el || el===tipEl) return;
-  const txt=T(el.getAttribute('data-tipkey'));
+  const txt=tipText(el);
   if(!txt) return;
   tipEl=el; TIPBOX.textContent=txt; TIPBOX.style.display='block';
   const r=el.getBoundingClientRect(), tw=TIPBOX.offsetWidth, th=TIPBOX.offsetHeight;
@@ -3439,16 +4812,11 @@ async function initFirstRun(){
 }
 async function markFirstRun(){ try{ await fetch('/api/firstrun',{method:'POST'}); }catch(e){} }
 $('#fok').onclick=()=>{ $('#fmodal').classList.remove('open'); markFirstRun(); };
-$('#fattach').onclick=async()=>{
+$('#flaunch').onclick=()=>{
   $('#fmodal').classList.remove('open'); markFirstRun();
-  try{
-    const d=await (await fetch('/api/attach')).json();
-    openAttachHelp(d.cmd || '');
-  }catch(e){ openAttachHelp(''); }
+  startLaunchFlow();
 };
 initFirstRun();
-$('#aargs').onchange=saveAttachArgs;
-$('#aargs').onblur=saveAttachArgs;
 
 /* ---------- 随机加入 ---------- */
 let randMin=1, randMax=15;
@@ -3532,14 +4900,134 @@ $('#dbtn').onclick=e=>{
 };
 $('#dapply').onclick=e=>{ e.stopPropagation(); applyDiff(); };
 document.addEventListener('click',e=>{ if(!document.getElementById('pdd').contains(e.target)) closePPanel(); });
+/* ---------- 统计条：扫了几个星球 / 抓到多少 / 符合条件（= 当前表格实际行数，随筛选变化） ---------- */
+let LAST_SCAN={n:0, got:0};
+function paintStat(kept){
+  const box=$('#note'); if(!box || !LAST_SCAN.n) return;
+  box.innerHTML='<span class="seg">'+T('stat_planets').replace('{n}','<b class="n2">'+LAST_SCAN.n+'</b>')+'</span>'
+    +'<span class="sep">·</span>'
+    +'<span class="seg">'+T('stat_got').replace('{n}','<b>'+LAST_SCAN.got+'</b>')+'</span>'
+    +'<span class="sep">·</span>'
+    +'<span class="seg">'+T('stat_kept').replace('{n}','<b>'+kept+'</b>')+'</span>'
+    +'<span class="dim">'+T('note')+'</span>';
+  try{ syncSticky(); }catch(e){}
+}
+/* ---------- 侧栏（同一窗口内）：同一个按钮切换 展开/收起 ----------
+   普通窗口：把窗口向右加宽给侧栏腾位置，主体布局完全不变；
+   最大化或右侧放不下：不加宽，整体（主体+侧栏）按比例缩小，主体布局宽度仍不变 */
+const SIDE_W=300;
+let SIDE_ON=false;   // 启动时由「预设里的 side」或「首次启动默认展开」决定（见底部启动链）
+let SIDE_EXTRA=0, SIDE_MAX=false;
+function sidePx(){
+  const z=ZOOMV/100, dpr=window.devicePixelRatio||1;
+  return Math.round(SIDE_W*z*dpr);
+}
+function updateSideBtn(){
+  const b=$('#sideopen'); if(!b) return;
+  b.textContent=T(SIDE_ON?'side_close':'side_open');
+}
+function syncSideHeight(){
+  try{
+    const z=parseFloat(document.documentElement.style.zoom)||1;
+    const h=Math.max(240, Math.round(window.innerHeight/z))+'px';
+    const mc=document.querySelector('.maincol'); if(mc) mc.style.height=h;
+    const s=$('#side'); if(s) s.style.height=h;
+  }catch(e){}
+}
+function applySideLayout(){
+  const z=ZOOMV/100;
+  let fit=1;
+  if(SIDE_ON){
+    const dpr=window.devicePixelRatio||1;
+    const eCss=SIDE_MAX?0:(SIDE_EXTRA/(dpr||1));
+    const W=window.innerWidth||1;
+    const W0=Math.max(200, W-eCss);
+    fit=W/(W0 + SIDE_W*z);
+    if(!(fit>0.4)) fit=1;
+    if(fit>1) fit=1;
+  }
+  FIT=fit;
+  applyEffectiveZoom();
+  try{ syncSticky(); }catch(e){}
+  syncSideHeight();
+}
+async function refreshSideResize(){
+  try{
+    const r=await fetch('/api/side?on='+(SIDE_ON?1:0)+'&px='+sidePx());
+    const d=await r.json();
+    SIDE_EXTRA=Number(d.extra_px)||0; SIDE_MAX=!!d.maximized;
+  }catch(e){}
+  applySideLayout();
+}
+function pushSideUi(){
+  try{
+    const sf=$('#sideframe');
+    if(sf && sf.contentWindow && sf.contentWindow.sideSetUi) sf.contentWindow.sideSetUi(ZOOMV, LANG);
+  }catch(e){}
+}
+function applySide(){
+  updateSideBtn();
+  document.body.classList.toggle('side-off', !SIDE_ON);
+  refreshSideResize();
+  pushSideUi();
+}
+$('#sideopen').onclick=()=>{ SIDE_ON=!SIDE_ON; applySide(); };
+(function(){ const sf=$('#sideframe'); if(sf) sf.addEventListener('load', pushSideUi); })();
 $('#lang').onclick=()=>{
   LANG = LANG==='zh'?'en':'zh';
   localStorage.setItem('hd2lb_lang', LANG);
   applyI18n(); buildChips(); fillPlanets(); updateDBtn(); render(); randSync();
+  pushUiState();
   paintVersion(VER);
 };
-applyI18n(); buildChips(); fillPlanets(); updateDBtn(); render();
+applyI18n(); buildChips(); fillPlanets(); updateDBtn(); updateRegionBtn(); updatePlatBtn(); render();
+/* ---------- 界面缩放（百分比，存 localStorage） ---------- */
+const ZOOMS=[60,70,75,80,85,90,95,100,105,110,115,120,130,140,150,175,200];
+let ZOOMV=100, FIT=1;
+function pushUiState(){
+  try{ fetch('/api/ui_state?zoom='+ZOOMV+'&lang='+LANG).catch(()=>{}); }catch(e){}
+  pushSideUi();
+}
+function applyEffectiveZoom(){
+  document.documentElement.style.zoom=((ZOOMV/100)*FIT);
+}
+function applyZoom(v, save){
+  v=Math.round(Number(v)||100); if(v<60) v=60; if(v>200) v=200;
+  ZOOMV=v;
+  applyEffectiveZoom();
+  const sel=$('#zoom');
+  if(sel){
+    if(!Array.prototype.some.call(sel.options,o=>Number(o.value)===v)){
+      const o=document.createElement('option'); o.value=String(v); o.textContent=v+'%'; sel.appendChild(o);
+    }
+    sel.value=String(v);
+  }
+  if(save!==false){ try{ localStorage.setItem('hd2lb_zoom', String(v)); }catch(e){} }
+  try{ syncSticky(); }catch(e){}
+  if(save!==false){
+    pushUiState();
+    if(SIDE_ON) refreshSideResize(); else applySideLayout();
+  }
+}
+/* 侧栏状态轮询（最大化/还原、窗口被移动/缩放后重新对齐） */
+async function syncSideState(){
+  if(LG.open) return;
+  try{
+    const d=await (await fetch('/api/ui_state?sync=1')).json();
+    const e=Number(d.extra_px)||0, m=!!d.maximized;
+    if(e!==SIDE_EXTRA || m!==SIDE_MAX){ SIDE_EXTRA=e; SIDE_MAX=m; applySideLayout(); }
+  }catch(e){}
+}
+setInterval(()=>{ if(!document.hidden) syncSideState(); }, 700);
+(function initZoom(){
+  const sel=$('#zoom'); if(!sel) return;
+  ZOOMS.forEach(v=>{ const o=document.createElement('option'); o.value=String(v); o.textContent=v+'%'; sel.appendChild(o); });
+  sel.title=T('zoom_tip');
+  applyZoom(localStorage.getItem('hd2lb_zoom')||100, false);
+  sel.onchange=()=>applyZoom(sel.value);
+})();
 let VER=null;
+function vnum(x){ const m=String(x==null?'':x).match(/\d+/); return m?Number(m[0]):0; }
 function paintVersion(v){
   const a=document.getElementById('newver'), up=document.getElementById('upgrade');
   if(!a || !up) return;
@@ -3547,12 +5035,13 @@ function paintVersion(v){
   a.removeAttribute('href');
   a.onclick=null;
   if(!v || v.pending){ a.style.display='none'; return; }
-  if(v.latest && v.latest > v.current){
+  const cv=vnum(v.current), lv=vnum(v.latest);
+  if(lv && lv>cv){
     a.className='newver hot';
-    a.textContent=T('newver').replace('%s','V'+v.latest);
+    a.textContent=T('newver').replace('%s', lv);
     a.href=v.url || 'https://github.com/QLongYan/HD2LobbyBrowser/releases';
     a.target='_blank';
-    a.title=T('upgrade_tip').replace('%s','V'+v.latest);
+    a.title=T('upgrade_tip').replace('%s', lv);
     up.disabled=false; up.classList.add('hot');
   }else if(v.error){
     a.className='newver bad';
@@ -3580,17 +5069,504 @@ async function initVersion(retry){
 initVersion(3);
 fetch('/api/preset').then(r=>r.json()).catch(()=>({})).then(p=>{
   PRESET=(p && typeof p==='object') ? p : {};
-  return fetch('/api/planets');
-}).then(r=>r.json()).then(d=>{
+  return Promise.all([
+    fetch('/api/planets').then(r=>r.json()),
+    fetch('/api/ui_state').then(r=>r.json()).catch(()=>({})),
+  ]);
+}).then(([d,uist])=>{
   planets=d.planets; fillPlanets(); updateDBtn();
   for(let i=1;i<=10;i++){ if(!DIFFCN[i]) DIFFCN[i]=d.diff[i]; }
-  if(PRESET && Object.keys(PRESET).length){       // 有预设就套用，并按它直接搜
-    applyPreset(PRESET);
+  if(uist && uist.zoom){ applyZoom(uist.zoom, false); }   // 记住的界面大小（不随预设）
+  const hasPreset=!!(PRESET && Object.keys(PRESET).length);
+  if(hasPreset) applyPreset(PRESET);
+  // 侧栏：预设里明确写了 side 就按预设；否则只有首次启动默认展开，之后默认收起
+  if(!(hasPreset && typeof PRESET.side==='boolean')){
+    SIDE_ON=!!(uist && uist.first);
   }
+  applySide();
   pollPlanets(12);
   load();
 });
 </script></body></html>
+"""
+
+
+SIDE_PAGE = r"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title></title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#1d2530;color:#e9eef6}
+body{font-family:"Microsoft YaHei","Segoe UI",system-ui,sans-serif;font-size:13px}
+html{scrollbar-color:#2f6fb5 #16202c;scrollbar-width:thin}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#16202c}
+::-webkit-scrollbar-thumb{background:#2f6fb5;border-radius:6px;border:2px solid #16202c}
+::-webkit-scrollbar-thumb:hover{background:#4a9bea}
+::-webkit-scrollbar-corner{background:#16202c}
+html.embed,html.embed body{height:100%;overflow-y:auto}
+html.embed .side{min-height:100%}
+.side{display:flex;flex-direction:column;gap:8px;padding:8px 8px 16px;min-height:100vh}
+.scard{background:#222c3a;border:1px solid #33404f;border-radius:10px;padding:10px 11px}
+.sch{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.sch>span:first-child{flex:1;font-size:13.5px;font-weight:700;color:#cfe0f2}
+.supd{font-size:11px;color:#7f8ea1;white-space:nowrap}
+.snote{font-size:11px;color:#8496ab;line-height:1.5;margin-bottom:8px}
+.snote.qtip{color:#d3e3f4;font-size:11.5px;font-weight:500}
+/* 侧栏大按钮：亮蓝 / 亮黄，和主界面主按钮同款配色，整行宽 */
+.sbtn-big{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;min-height:34px;
+  padding:7px 14px;font-size:13px;line-height:1.2;font-weight:800;border-radius:9px;cursor:pointer;
+  font-family:inherit;color:#fff;background:linear-gradient(180deg,#3d86d6,#2f6fb5);
+  border:1px solid #7db4ea;box-shadow:0 0 0 1px rgba(125,180,234,.35),0 3px 10px rgba(30,90,160,.35);
+  transition:background .12s,border-color .12s,transform .08s}
+.sbtn-big:hover{background:linear-gradient(180deg,#4c97e6,#3579c2);border-color:#a8d2f5}
+.sbtn-big:active{transform:translateY(1px)}
+.sbtn-big:disabled{opacity:.55;cursor:default;transform:none}
+.sbtn-big.on{background:linear-gradient(180deg,#43a56f,#2f8253);border-color:#93e2b4;color:#fff;
+  box-shadow:0 0 0 1px rgba(147,226,180,.4),0 3px 10px rgba(30,120,70,.35)}
+.sbtn-big.on:hover{background:linear-gradient(180deg,#4db67c,#38935f);border-color:#b8f2d0}
+.sbtn-big.on::before{content:"\2713";font-size:12px;line-height:1;font-weight:900}
+/* 高级侧栏顶部：快捷功能卡片（两个按钮等宽纵向排列） */
+.advbar{display:flex;flex-direction:column;gap:8px}
+.advbar .sch{margin-bottom:0}
+.advbtns{display:flex;flex-direction:column;gap:8px}
+.advbtns .sbtn-big{min-height:38px;font-size:13.5px;letter-spacing:.4px}
+.sbtn-yel{color:#1a1a1a;background:linear-gradient(180deg,#e8c55c,#c8a13a);border-color:#f4dc92;
+  box-shadow:0 0 0 1px rgba(244,220,146,.45),0 3px 10px rgba(160,120,30,.35)}
+.sbtn-yel:hover{background:linear-gradient(180deg,#f2d271,#d6af47);border-color:#fff0b8}
+.sbchip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;background:#2a3546;color:#b6cbe2;cursor:default;line-height:1.55}
+.sbchip.var{background:#3a2a44;color:#e2c4f5;border:1px solid rgba(210,160,240,.35)}
+.sbchip.aug{background:#3a3118;color:#f4dc92;border:1px solid rgba(244,220,146,.35)}
+.sbchip.dss{background:#1f3347;color:#a9d4ff;border:1px solid rgba(120,180,240,.35)}
+.sbchip.mod{background:#1c3a44;color:#9fe6f5;border:1px solid rgba(120,220,240,.35)}
+.sbchip.buff{background:#23402f;color:#a6e6b6}
+.sbchip.hazard{background:#4a2a1c;color:#ffc2a2;border:1px solid rgba(255,150,110,.4)}
+.sbgrp{display:flex;gap:5px;align-items:flex-start;margin-top:4px}
+.sblab{flex:none;min-width:46px;font-size:10.5px;font-weight:700;color:#8496ab;line-height:18px}
+.sbc{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px}
+.sbi{background:#1a2330;border:1px solid #2c3a4c;border-radius:8px;padding:6px 8px;margin-bottom:6px}
+.sbn{font-size:12.5px;font-weight:700;color:#e9eef6;display:flex;gap:6px;align-items:baseline}
+.sbn>span:first-child{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.sbn .sbp{margin-left:auto;font-weight:600;color:#8fb3d9;font-size:11.5px;white-space:nowrap;flex:none}
+.sbs{font-size:11px;color:#8fa3ba;margin-top:2px;line-height:1.4}
+.sbnone{font-size:11px;color:#7f8ea1;margin-top:4px}
+.fttl{font-size:12px;font-weight:700;color:#f0d68a;margin:6px 0 4px;letter-spacing:.4px}
+/* 查询模块 */
+.qsec{margin-top:7px}
+.qlab{font-size:11.5px;font-weight:700;color:#9fb3c8;margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.qlab .qcnt{font-weight:600;color:#7db4ea;font-size:11px}
+.qchips{display:flex;flex-wrap:wrap;gap:4px}
+.qchip{padding:3px 9px;font-size:12px;line-height:1.5;border-radius:9px;background:#2a3442;border:1px solid #435166;color:#cfd9e6;cursor:pointer;user-select:none}
+.qchip:hover{border-color:#6d839f;color:#fff}
+.qchip.on{background:#2f6fb5;border-color:#7db4ea;color:#fff;font-weight:700}
+.qpick{width:100%;display:flex;align-items:center;gap:6px;padding:5px 9px;font-size:12px;border-radius:8px;background:#1a2330;border:1px solid #3a4759;color:#cfd9e6;cursor:pointer;font-family:inherit;text-align:left}
+.qpick:hover{border-color:#6d839f;color:#fff}
+.qpick .qpn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qpick .qpar{flex:none;font-size:10.5px;color:#8fa3ba}
+.qpanel{display:none;margin-top:4px;background:#1a2330;border:1px solid #33404f;border-radius:8px;padding:6px}
+.qpanel.open{display:block}
+.qsearch{width:100%;margin-bottom:4px;padding:4px 7px;font-size:12px;border-radius:6px;background:#121a24;border:1px solid #3a4759;color:#dceafd;outline:none;font-family:inherit}
+.qsearch:focus{border-color:#7db4ea}
+.qlist{max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.qitem{display:flex;align-items:center;gap:6px;padding:3px 5px;border-radius:6px;font-size:12px;color:#cfd9e6;cursor:pointer;user-select:none}
+.qitem:hover{background:#243247}
+.qitem.on{background:#24415f;color:#fff;font-weight:700}
+.qitem input{margin:0;accent-color:#3d86d6}
+.qempty{font-size:11.5px;color:#8496ab;padding:4px}
+.qfoot{display:flex;gap:6px;margin-top:9px;align-items:center}
+.qfoot .sbtn-big{flex:1}
+.qclr{flex:none;padding:6px 10px;font-size:12px;border-radius:8px;background:#2a3442;border:1px solid #435166;color:#cfd9e6;cursor:pointer;font-family:inherit}
+.qclr:hover{border-color:#6d839f;color:#fff}
+.qres{margin-top:8px}
+.qsum{font-size:11.5px;color:#9fb3c8;line-height:1.5;margin-bottom:4px}
+.qnote{font-size:11px;color:#7f8ea1;line-height:1.45;margin-top:5px}
+.qcard{background:#1a2330;border:1px solid #2c3a4c;border-radius:8px;padding:6px 8px;margin-bottom:6px}
+.qname{font-size:12.5px;font-weight:700;color:#e9eef6;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.qname .qsec{color:#8fb3d9;font-size:11.5px;font-weight:600}
+.qname .qpl{margin-left:auto;color:#8fb3d9;font-size:11px;font-weight:600;white-space:nowrap}
+.qmeta{font-size:11px;color:#8fa3ba;margin-top:3px;line-height:1.5}
+.qmeta .sbchip{margin-right:3px}
+#tipbox{display:none;position:fixed;z-index:200;max-width:300px;background:#1b2430;border:1px solid #3d4b5e;
+  border-radius:10px;padding:9px 13px;font-size:12.5px;line-height:1.6;color:#dbe4f0;
+  box-shadow:0 10px 28px rgba(0,0,0,.6);white-space:normal;pointer-events:none}
+</style></head>
+<body>
+<div class="side">
+  <div class="scard advbar">
+    <div class="sch"><span data-i18n="adv_title">快捷功能</span></div>
+    <div class="advbtns">
+      <button id="adv-memopt" class="sbtn-big" data-i18n="memopt_btn" data-tipkey="memopt_tip">内存优化</button>
+      <button id="adv-attach" class="sbtn-big" data-i18n="attach_game" data-tipkey="attach_tip">依附游戏自动启动</button>
+    </div>
+  </div>
+  <div class="scard">
+    <div class="sch"><span data-i18n="query_title">查询星球</span></div>
+    <div class="snote qtip" data-i18n="query_tip">帮房主快速找到想玩的关卡：选定条件后查询，找出对应星球与星区，去那颗星球建房间即可。</div>
+    <div class="qsec"><div class="qlab"><span data-i18n="query_front">战线</span></div><div class="qchips" id="q-fronts"></div></div>
+    <div class="qsec"><div class="qlab"><span data-i18n="query_mission">任务</span><span class="qcnt" id="q-mission-c"></span></div>
+      <button class="qpick" id="q-mission-btn"><span class="qpn" id="q-mission-n"></span><span class="qpar">▾</span></button>
+      <div class="qpanel" id="q-mission-p"><input class="qsearch" id="q-mission-s" data-i18n-ph="query_search" placeholder="搜索…" autocomplete="off"><div class="qlist" id="q-mission-l"></div></div></div>
+    <div class="qsec"><div class="qlab"><span data-i18n="query_variant">变种</span><span class="qcnt" id="q-variant-c"></span></div>
+      <button class="qpick" id="q-variant-btn"><span class="qpn" id="q-variant-n"></span><span class="qpar">▾</span></button>
+      <div class="qpanel" id="q-variant-p"><input class="qsearch" id="q-variant-s" data-i18n-ph="query_search" placeholder="搜索…" autocomplete="off"><div class="qlist" id="q-variant-l"></div></div></div>
+    <div class="qsec"><div class="qlab"><span data-i18n="query_diff">难度</span><span class="qcnt" id="q-diff-c"></span></div>
+      <button class="qpick" id="q-diff-btn"><span class="qpn" id="q-diff-n"></span><span class="qpar">▾</span></button>
+      <div class="qpanel" id="q-diff-p"><div class="qlist" id="q-diff-l"></div></div></div>
+    <div class="qfoot"><button id="q-go" class="sbtn-big sbtn-yel" data-i18n="query_go">查询</button>
+      <button id="q-clear" class="qclr" data-i18n="query_clear">清空</button></div>
+    <div class="qres" id="q-res"></div>
+  </div>
+  <div class="scard">
+    <div class="sch"><span data-i18n="sec_planet">星球状态</span><span class="supd" id="planet-upd"></span></div>
+    <div class="snote" data-i18n="planet_tip">统计三线各自游玩人数前 4 的星球（最多 12 颗）；列出变种、增益、额外战备与行动变量（天气如极暑、地震、武器试验：轨道裁纸秀等）；同一星区、效果相同的星球合并显示。每 10 分钟自动刷新一次。行动限制条件为行动级随机词条，公开接口不提供，需在游戏内查看。</div>
+    <button id="btn-planet" class="sbtn-big" data-i18n="refresh">刷新</button>
+    <div class="sbs" id="planet-combat" style="margin-top:6px"></div>
+    <div id="planet-body" style="margin-top:6px"></div>
+  </div>
+</div>
+<div id="tipbox"></div>
+<script>
+window.I18N=__I18N__;
+const $=s=>document.querySelector(s);
+let LANG=__LANG__, ZOOM=__ZOOM__, EMBED=__EMBED__;
+if(EMBED) document.documentElement.classList.add('embed');
+else document.documentElement.style.zoom = (ZOOM/100);
+const T=k=>(I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k;
+function esc(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmt(n){ return (n||0).toLocaleString(); }
+function applyI18n(){
+  document.querySelectorAll('[data-i18n]').forEach(el=>{ el.textContent=T(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el=>{ el.placeholder=T(el.dataset.i18nPh); });
+  document.documentElement.lang = LANG==='zh'?'zh-CN':'en';
+}
+/* 通用悬停提示（深色圆角卡片；data-tipkey / data-tip / title 都走这个） */
+const TIPBOX=$('#tipbox'); let tipEl=null;
+function hideTip(){ if(tipEl){ tipEl=null; TIPBOX.style.display='none'; } }
+function tipText(el){
+  if(el.hasAttribute('data-tipkey')) return T(el.getAttribute('data-tipkey'));
+  if(el.hasAttribute('data-tip')) return el.getAttribute('data-tip');
+  const t=el.getAttribute('title');
+  if(t){ el.removeAttribute('title'); el.setAttribute('data-tip', t); return t; }
+  return '';
+}
+document.addEventListener('mouseover',e=>{
+  const el=e.target && e.target.closest ? e.target.closest('[data-tipkey],[data-tip],[title]') : null;
+  if(!el || el===tipEl) return;
+  const txt=tipText(el); if(!txt) return;
+  tipEl=el; TIPBOX.textContent=txt; TIPBOX.style.display='block';
+  const r=el.getBoundingClientRect(), tw=TIPBOX.offsetWidth, th=TIPBOX.offsetHeight;
+  let x=r.left+r.width/2-tw/2;
+  x=Math.max(8, Math.min(x, window.innerWidth-tw-8));
+  let y=r.bottom+8;
+  if(y+th>window.innerHeight-8) y=Math.max(8, r.top-th-8);
+  TIPBOX.style.left=Math.round(x)+'px'; TIPBOX.style.top=Math.round(y)+'px';
+});
+document.addEventListener('mouseout',e=>{ if(tipEl && (!e.relatedTarget || !tipEl.contains(e.relatedTarget))) hideTip(); });
+document.addEventListener('click',hideTip,true);
+document.addEventListener('scroll',hideTip,true);
+/* ---------- 星球状态（打开时取一次；每 10 分钟自动刷新；手动点「刷新」强制刷新） ---------- */
+let PLANET_STATE=null, PS_BUSY=false;
+function chip(e, cls){
+  const useZh=(LANG==='zh');
+  const desc=useZh?(e.desc_zh||e.desc||''):(e.desc||e.desc_zh||'');
+  const name=useZh?(e.zh||e.en):(e.en||e.zh);
+  return '<span class="sbchip '+cls+'"'+(desc?' data-tip="'+esc(desc)+'"':'')+'>'+esc(name)+'</span>';
+}
+function chipClass(e){
+  if(e.kind==='hazard') return 'hazard';
+  if(e.kind==='dss') return 'dss';
+  return 'mod';
+}
+function grp(label, html){
+  if(!html) return '';
+  return '<div class="sbgrp"><span class="sblab">'+esc(label)+'</span><div class="sbc">'+html+'</div></div>';
+}
+function hhmm(ts){
+  try{
+    const d=new Date((Number(ts)||0)*1000);
+    if(isNaN(d.getTime())||!ts) return '';
+    return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  }catch(e){ return ''; }
+}
+function paintPlanetState(d){
+  const box=$('#planet-body'); if(!box) return;
+  const upd=$('#planet-upd');
+  if(upd) upd.textContent=(d && d.updated)?T('planet_updated').replace('{t}', hhmm(d.updated)):'';
+  const cbox=$('#planet-combat');
+  if(cbox){
+    const n=(d && d.combat)?Object.keys(d.combat).length:0;
+    cbox.textContent=n?T('planet_combat_n').replace('{n}', n):'';
+  }
+  if(!d || !d.ok || !d.has_war){ box.innerHTML='<div class="sbnone">'+esc(T('planet_no_data'))+'</div>'; return; }
+  const useZh=(LANG==='zh');
+  let h='';
+  (d.dss||[]).forEach(s=>{
+    const nm=useZh?(s.name||s.zh):(s.zh||s.name);
+    h+='<div class="sbi"><div class="sbn"><span>'+esc(T('planet_dss'))+' · '+esc(nm)+'</span></div>';
+    if((s.effects||[]).length) h+='<div class="sbc" style="margin-top:4px">'+s.effects.map(e=>chip(e, chipClass(e))).join('')+'</div>';
+    h+='</div>';
+  });
+  (d.fronts||[]).forEach(f=>{
+    const fkey=f.key==='Terminids'?'f_term':(f.key==='Automatons'?'f_auto':'f_illu');
+    h+='<div class="frow"><div class="fttl">'+esc(T(fkey))+'</div>';
+    if(!(f.groups||[]).length){ h+='<div class="sbnone">—</div></div>'; return; }
+    f.groups.forEach(g=>{
+      const names=(g.planets||[]).map(p=>useZh?(p.zh||p.name):p.name).join('、');
+      const sec=useZh?(g.sector_zh||g.sector):g.sector;
+      h+='<div class="sbi"><div class="sbn"><span>'+esc(names)+'</span><span class="sbp">'+esc(T('planet_people').replace('{n}',fmt(g.players||0)))+'</span></div>';
+      h+='<div class="sbs">'+esc(sec)+(g.merged>1?' · '+esc(T('planet_merged').replace('{n}',g.merged)):'')+'</div>';
+      h+=grp(T('planet_group_var'), (g.variants||[]).map(e=>chip(e,'var')).join(''));
+      h+=grp(T('planet_group_buff'), (g.buffs||[]).map(e=>chip(e,'buff')).join(''));
+      h+=grp(T('planet_group_aug'), (g.augs||[]).map(e=>chip(e,'aug')).join(''));
+      h+=grp(T('planet_group_mod'), (g.mods||[]).map(e=>chip(e, chipClass(e))).join(''));
+      h+='</div>';
+    });
+    h+='</div>';
+  });
+  box.innerHTML=h;
+}
+async function loadPlanetState(force){
+  if(force){ if(PS_BUSY) return; PS_BUSY=true; }
+  const btn=$('#btn-planet');
+  if(force && btn){ btn.disabled=true; btn.textContent=T('refreshing'); }
+  try{
+    const d=await (await fetch('/api/planet_state'+(force?'?force=1':''))).json();
+    PLANET_STATE=d; paintPlanetState(d);
+  }catch(e){ if(!PLANET_STATE) paintPlanetState(null); }
+  if(force && btn){ btn.disabled=false; btn.textContent=T('refresh'); }
+  if(force) PS_BUSY=false;
+}
+$('#btn-planet').onclick=()=>loadPlanetState(true);
+/* ---------- 查询星球 ---------- */
+let QOPT=null, LAST_QUERY=null, QPOLL=null;
+const QSEL={fronts:new Set(), missions:new Set(), variants:new Set(), diffs:new Set()};
+try{
+  const q=JSON.parse(localStorage.getItem('hd2lb_query')||'{}');
+  ['fronts','missions','variants','diffs'].forEach(k=>{ (q[k]||[]).forEach(x=>QSEL[k].add(x)); });
+}catch(e){}
+function saveQuerySel(){
+  try{ localStorage.setItem('hd2lb_query', JSON.stringify({
+    fronts:[...QSEL.fronts], missions:[...QSEL.missions],
+    variants:[...QSEL.variants], diffs:[...QSEL.diffs] })); }catch(e){}
+}
+function optLabel(o, k){ return LANG==='zh'?(o.zh||o.en):(o.en||o.zh); }
+function paintFronts(){
+  const box=$('#q-fronts'); if(!box) return;
+  const list=(QOPT&&QOPT.fronts)||[];
+  box.innerHTML='';
+  list.forEach(o=>{
+    const el=document.createElement('span');
+    el.className='qchip'+(QSEL.fronts.has(o.k)?' on':'');
+    el.textContent=optLabel(o);
+    el.onclick=()=>{ if(QSEL.fronts.has(o.k)) QSEL.fronts.delete(o.k); else QSEL.fronts.add(o.k); saveQuerySel(); paintFronts(); };
+    box.appendChild(el);
+  });
+}
+function pickLabel(kind, key){
+  if(kind==='mission') return key;
+  if(QOPT){
+    const list=kind==='variant'?(QOPT.variants||[]):(QOPT.diffs||[]);
+    const hit=list.find(o=>String(o.k)===String(key));
+    if(hit) return optLabel(hit);
+  }
+  return key;
+}
+function paintPickBtn(kind){
+  const key={mission:'missions', variant:'variants', diff:'diffs'}[kind];
+  const n=$('#q-'+kind+'-n'), c=$('#q-'+kind+'-c');
+  const sel=QSEL[key];
+  if(n){
+    if(!sel.size) n.textContent=T('query_pick');
+    else if(sel.size===1){ n.textContent=pickLabel(kind, [...sel][0]); }
+    else n.textContent=T('query_selected').replace('{n}', sel.size);
+  }
+  if(c) c.textContent=sel.size?('· '+sel.size):'';
+}
+function paintPickList(kind){
+  const key={mission:'missions', variant:'variants', diff:'diffs'}[kind];
+  const box=$('#q-'+kind+'-l'); if(!box) return;
+  const sel=QSEL[key];
+  let list=[];
+  if(QOPT){
+    if(kind==='mission'){
+      const q=(($('#q-mission-s')&&$('#q-mission-s').value)||'').trim().toLowerCase();
+      list=(QOPT.missions||[]).filter(o=>!q || (o.zh||'').toLowerCase().indexOf(q)>=0 || (o.en||'').toLowerCase().indexOf(q)>=0)
+        .map(o=>({k:o.zh, label:optLabel(o)}));
+    } else if(kind==='variant'){
+      const q=(($('#q-variant-s')&&$('#q-variant-s').value)||'').trim().toLowerCase();
+      list=(QOPT.variants||[]).filter(o=>!q || optLabel(o).toLowerCase().indexOf(q)>=0 || String(o.zh||'').toLowerCase().indexOf(q)>=0 || String(o.en||'').toLowerCase().indexOf(q)>=0)
+        .map(o=>({k:o.k, label:optLabel(o)}));
+    } else {
+      list=(QOPT.diffs||[]).map(o=>({k:String(o.k), label:optLabel(o)}));
+    }
+  }
+  box.innerHTML='';
+  if(!list.length){ const e=document.createElement('div'); e.className='qempty'; e.textContent=T('query_empty'); box.appendChild(e); return; }
+  list.forEach(o=>{
+    const el=document.createElement('label');
+    el.className='qitem'+(sel.has(o.k)?' on':'');
+    const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=sel.has(o.k);
+    cb.onchange=()=>{ if(cb.checked) sel.add(o.k); else sel.delete(o.k); el.classList.toggle('on', cb.checked); saveQuerySel(); paintPickBtn(kind); };
+    const nm=document.createElement('span'); nm.textContent=o.label;
+    el.appendChild(cb); el.appendChild(nm);
+    box.appendChild(el);
+  });
+}
+function togglePick(kind){
+  const p=$('#q-'+kind+'-p'); if(!p) return;
+  const open=p.classList.toggle('open');
+  ['mission','variant','diff'].forEach(k=>{ if(k!==kind){ const q=$('#q-'+k+'-p'); if(q) q.classList.remove('open'); } });
+  if(open){
+    if(!QOPT){ loadQueryOptions().then(()=>paintPickList(kind)); }
+    else paintPickList(kind);
+    const s=$('#q-'+kind+'-s'); if(s) s.focus();
+  }
+}
+function paintQuerySel(){
+  paintFronts();
+  ['mission','variant','diff'].forEach(k=>{ paintPickBtn(k); const p=$('#q-'+k+'-p'); if(p&&p.classList.contains('open')) paintPickList(k); });
+  const b=$('#q-go'); if(b) b.textContent=T('query_go');
+}
+$('#q-mission-btn').onclick=()=>togglePick('mission');
+$('#q-variant-btn').onclick=()=>togglePick('variant');
+$('#q-diff-btn').onclick=()=>togglePick('diff');
+$('#q-mission-s').oninput=()=>paintPickList('mission');
+$('#q-variant-s').oninput=()=>paintPickList('variant');
+async function loadQueryOptions(){
+  try{ QOPT=await (await fetch('/api/query_options')).json(); }catch(e){ QOPT=null; }
+  paintQuerySel();
+}
+function qErrText(code){
+  if(code==='busy') return T('query_busy');
+  if(code==='no_steam') return T('query_no_steam');
+  if(code==='empty') return T('query_need');
+  if(code==='canceled') return T('query_canceled');
+  return T('query_fail');
+}
+function paintQuery(d){
+  LAST_QUERY=d;
+  const box=$('#q-res'); if(!box) return;
+  if(!d || (!d.running && !d.finished)){ box.innerHTML=''; return; }
+  if(d.running){
+    let txt=T('query_wait');
+    if(d.phase==='list') txt=T('query_running').replace('{a}', d.scanned||0).replace('{b}', d.total||0);
+    else if(d.phase==='details') txt=T('query_details');
+    box.innerHTML='<div class="qsum">'+esc(txt)+'</div>';
+    return;
+  }
+  if(d.error){ box.innerHTML='<div class="qsum" style="color:#ffb4a2">'+esc(qErrText(d.error))+'</div>'; return; }
+  const res=d.results||[];
+  const p=d.params||{};
+  const scanned=!!((p.missions&&p.missions.length)||(p.diffs&&p.diffs.length));
+  let h='';
+  if(!res.length){
+    h+='<div class="qsum">'+esc(T(scanned?'query_none':'query_none_war'))+'</div>';
+  } else {
+    h+='<div class="qsum">'+esc(scanned?T('query_done').replace('{n}', d.total||0).replace('{m}', res.length)
+                                        :T('query_done_war').replace('{m}', res.length))+'</div>';
+    res.forEach(r=>{
+      const pn=LANG==='zh'?(r.zh||r.name):r.name;
+      const sn=LANG==='zh'?(r.sector_zh||r.sector):r.sector;
+      const fk=r.faction==='Terminids'?T('f_term'):(r.faction==='Automatons'?T('f_auto'):(r.faction==='Illuminate'?T('f_illu'):''));
+      h+='<div class="qcard"><div class="qname"><span>'+esc(pn)+'</span><span class="qsec">'+esc(sn)+'</span>'+(r.count?'<span class="qpl">'+esc(T('query_rooms').replace('{n}', r.count))+'</span>':'')+'</div>';
+      const meta=[];
+      if(fk) meta.push(fk);
+      if(r.players) meta.push(T('query_players').replace('{n}', fmt(r.players)));
+      if((r.variants||[]).length) meta.push((r.variants||[]).map(v=>'<span class="sbchip var">'+esc(v)+'</span>').join(''));
+      if((r.missions||[]).length) meta.push((r.missions||[]).map(m=>'<span class="sbchip aug">'+esc(m)+'</span>').join(''));
+      if((r.diffs||[]).length) meta.push('<span class="sbchip dss">'+esc(r.diffs.map(x=>'N'+x).join(' / '))+'</span>');
+      if(meta.length) h+='<div class="qmeta">'+meta.join(' · ')+'</div>';
+      h+='</div>';
+    });
+  }
+  if(scanned) h+='<div class="qnote">'+esc(T('query_scan_note'))+'</div>';
+  box.innerHTML=h;
+}
+async function runQuery(){
+  if(!QOPT) await loadQueryOptions();
+  const body={fronts:[...QSEL.fronts], missions:[...QSEL.missions], variants:[...QSEL.variants], diffs:[...QSEL.diffs]};
+  if(!body.fronts.length && !body.missions.length && !body.variants.length && !body.diffs.length){
+    const box=$('#q-res'); if(box) box.innerHTML='<div class="qsum">'+esc(T('query_need'))+'</div>';
+    return;
+  }
+  const btn=$('#q-go'); if(btn) btn.disabled=true;
+  const box=$('#q-res'); if(box) box.innerHTML='<div class="qsum">'+esc(T('query_wait'))+'</div>';
+  try{
+    const d=await (await fetch('/api/planet_query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    if(!d || !d.ok){ if(btn) btn.disabled=false; if(box) box.innerHTML='<div class="qsum" style="color:#ffb4a2">'+esc(qErrText(d&&d.error))+'</div>'; return; }
+    pollQuery();
+  }catch(e){ if(btn) btn.disabled=false; if(box) box.innerHTML='<div class="qsum" style="color:#ffb4a2">'+esc(T('query_fail'))+'</div>'; }
+}
+function pollQuery(){
+  clearTimeout(QPOLL);
+  fetch('/api/planet_query').then(r=>r.json()).then(d=>{
+    paintQuery(d);
+    const btn=$('#q-go');
+    if(d.running){ QPOLL=setTimeout(pollQuery, 600); }
+    else if(btn) btn.disabled=false;
+  }).catch(()=>{ QPOLL=setTimeout(pollQuery, 1200); });
+}
+$('#q-go').onclick=runQuery;
+$('#q-clear').onclick=()=>{
+  ['fronts','missions','variants','diffs'].forEach(k=>QSEL[k].clear());
+  saveQuerySel(); paintQuerySel();
+  const box=$('#q-res'); if(box) box.innerHTML='';
+  clearTimeout(QPOLL);
+};
+/* 跟随主窗口：缩放 / 语言（由主页面直接调用 sideSetUi，不再每 0.7 秒轮询） */
+window.sideSetUi=function(zoom, lang){
+  if(lang && lang!==LANG){ LANG=lang; applyI18n(); if(PLANET_STATE) paintPlanetState(PLANET_STATE); paintQuerySel(); paintQuery(LAST_QUERY); }
+  const z=Number(zoom)||100;
+  if(z!==ZOOM){ ZOOM=z; if(!EMBED){ document.documentElement.style.zoom=(z/100); hideTip(); } }
+};
+$('#adv-memopt').onclick=()=>{
+  try{ if(window.parent && window.parent.openMemopt) window.parent.openMemopt(); }catch(e){}
+};
+function paintAttach(on){
+  const b=$('#adv-attach'); if(!b) return;
+  b.classList.toggle('on', !!on);
+  b.setAttribute('aria-pressed', on?'true':'false');
+}
+window.sideSyncAttach=async function(){
+  try{
+    const d=await (await fetch('/api/attach')).json();
+    paintAttach(!!d.on);
+  }catch(e){}
+};
+async function initAttach(){
+  try{
+    const d=await (await fetch('/api/attach')).json();
+    paintAttach(!!d.on);
+  }catch(e){}
+}
+$('#adv-attach').onclick=async()=>{
+  const b=$('#adv-attach'); if(!b || b.dataset.busy) return;
+  const wasOn=b.classList.contains('on');
+  const on=!wasOn;
+  b.dataset.busy='1';
+  try{
+    const d=await (await fetch('/api/attach?on='+(on?1:0))).json();
+    if(!d.ok){
+      paintAttach(wasOn);
+      try{ if(window.parent && window.parent.openAttachHelp) window.parent.openAttachHelp(d.cmd||''); }catch(e){}
+      return;
+    }
+    paintAttach(!!d.on);
+  }catch(e){
+    paintAttach(wasOn);
+  }finally{
+    delete b.dataset.busy;
+  }
+};
+initAttach();
+applyI18n(); loadQueryOptions(); paintQuerySel();
+loadPlanetState(false);
+fetch('/api/planet_query').then(r=>r.json()).then(paintQuery).catch(()=>{});
+fetch('/api/ui_state').then(r=>r.json()).then(d=>window.sideSetUi(d.zoom, d.lang)).catch(()=>{});
+setInterval(()=>{ if(!document.hidden) loadPlanetState(false); }, 600000);
+</script>
+</body></html>
 """
 
 
@@ -3615,6 +5591,17 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(length) if length else b""
         except Exception:
             body = b""
+        if u.path == "/api/launch_game":
+            return self._send(200, json.dumps(start_launch_game(), ensure_ascii=False))
+        if u.path == "/api/launch_cancel":
+            return self._send(200, json.dumps(cancel_launch(), ensure_ascii=False))
+        if u.path == "/api/memopt":
+            started = start_memopt_run()
+            d = memopt_snapshot()
+            d["started"] = bool(started)
+            if not started:
+                d["error"] = d.get("error") or "busy"
+            return self._send(200, json.dumps(d, ensure_ascii=False))
         if u.path == "/api/preset":
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
@@ -3624,6 +5611,73 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 ok = False
             return self._send(200, json.dumps({"ok": ok}, ensure_ascii=False))
+        if u.path == "/api/presets":
+            try:
+                req = json.loads(body.decode("utf-8") or "{}")
+                act = str(req.get("action") or "")
+                name = str(req.get("name") or "").strip()[:16]
+                d = presets_load()
+                items = d.get("items") or []
+                if act == "save":
+                    data = req.get("data")
+                    if not name:
+                        return self._send(200, json.dumps(
+                            {"ok": False, "error": "noname", "active": d.get("active") or "",
+                             "items": presets_info(d)["items"]}, ensure_ascii=False))
+                    if not isinstance(data, dict):
+                        raise ValueError("bad data")
+                    hit = next((it for it in items if it.get("name") == name), None)
+                    if hit is None:
+                        if len(items) >= PRESET_MAX:
+                            return self._send(200, json.dumps(
+                                {"ok": False, "error": "full", "active": d.get("active") or "",
+                                 "items": presets_info(d)["items"]}, ensure_ascii=False))
+                        items.append({"name": name, "data": data})
+                    else:
+                        hit["data"] = data
+                    d["active"] = name
+                    d["items"] = items
+                    ok = presets_save(d)
+                    if ok:
+                        preset_save(data)
+                    out = presets_info(d)
+                    out["ok"] = ok
+                    return self._send(200, json.dumps(out, ensure_ascii=False))
+                if act == "delete":
+                    d["items"] = [it for it in items if it.get("name") != name]
+                    out_data = None
+                    if d.get("active") == name:
+                        if d["items"]:
+                            d["active"] = d["items"][0]["name"]
+                            out_data = d["items"][0].get("data") or {}
+                        else:
+                            d["active"] = ""
+                            out_data = {}
+                        preset_save(out_data)
+                    ok = presets_save(d)
+                    out = presets_info(d)
+                    out["ok"] = ok
+                    if out_data is not None:
+                        out["data"] = out_data
+                    return self._send(200, json.dumps(out, ensure_ascii=False))
+                if act == "activate":
+                    hit = next((it for it in items if it.get("name") == name), None)
+                    if hit is None:
+                        out = presets_info(d)
+                        out.update({"ok": False, "error": "notfound"})
+                        return self._send(200, json.dumps(out, ensure_ascii=False))
+                    d["active"] = name
+                    ok = presets_save(d)
+                    if ok:
+                        preset_save(hit.get("data") or {})
+                    out = presets_info(d)
+                    out["ok"] = ok
+                    out["data"] = hit.get("data") or {}
+                    return self._send(200, json.dumps(out, ensure_ascii=False))
+                return self._send(200, json.dumps({"ok": False, "error": "bad action"}, ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
         if u.path == "/api/firstrun":
             try:
                 with open(os.path.join(HERE, FIRST_RUN_FILE), "w", encoding="utf-8") as fh:
@@ -3688,6 +5742,30 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._send(200, json.dumps(
                     {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
+        if u.path == "/api/planet_query":
+            # 侧栏「查询」：按 战线 / 任务 / 变种 / 难度 扫战况，返回满足条件的星球
+            try:
+                req = json.loads(body.decode("utf-8") or "{}")
+                if not isinstance(req, dict):
+                    raise ValueError("bad body")
+                if SWITCHING or SCAN_CANCEL.is_set() or QUERY.get("running"):
+                    return self._send(200, json.dumps(
+                        {"ok": False, "error": "busy"}, ensure_ascii=False))
+                params = {
+                    "fronts": [str(x) for x in (req.get("fronts") or []) if str(x)][:4],
+                    "missions": [str(x) for x in (req.get("missions") or []) if str(x)][:200],
+                    "variants": [str(x) for x in (req.get("variants") or []) if str(x)][:64],
+                    "diffs": sorted({int(x) for x in (req.get("diffs") or [])
+                                     if str(x).isdigit() and 1 <= int(x) <= 10}),
+                }
+                if not (params["fronts"] or params["missions"] or params["variants"] or params["diffs"]):
+                    return self._send(200, json.dumps(
+                        {"ok": False, "error": "empty"}, ensure_ascii=False))
+                start_planet_query(params)
+                return self._send(200, json.dumps({"ok": True}, ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(exc)[:80]}, ensure_ascii=False))
         return self._send(404, json.dumps({"ok": False, "error": "not found"}))
 
     def do_GET(self):
@@ -3708,6 +5786,14 @@ class Handler(BaseHTTPRequestHandler):
                     .replace("__I18N__", json.dumps(I18N, ensure_ascii=False)))
             html = html.replace("<script>", "<script>window.I18N=" + json.dumps(I18N, ensure_ascii=False) + ";\n", 1)
             return self._send(200, html, "text/html; charset=utf-8")
+        if u.path == "/side":
+            embed = q.get("embed", ["0"])[0] in ("1", "true", "yes", "on")
+            html = (SIDE_PAGE
+                    .replace("__LANG__", json.dumps(SIDE_STATE.get("lang") or DEFAULT_LANG))
+                    .replace("__ZOOM__", str(int(SIDE_STATE.get("zoom") or 100)))
+                    .replace("__EMBED__", "true" if embed else "false")
+                    .replace("__I18N__", json.dumps(I18N, ensure_ascii=False)))
+            return self._send(200, html, "text/html; charset=utf-8")
         if u.path == "/api/version":
             # 启动时后台已在查，这里最多等 4 秒，尽量让首个页面就拿到结果
             pending = not VER_DONE.wait(4.0)
@@ -3715,8 +5801,59 @@ class Handler(BaseHTTPRequestHandler):
                 {"current": VERSION, "latest": VER_INFO["latest"], "url": VER_INFO["url"],
                  "checked": VER_INFO["checked"], "error": VER_INFO["error"],
                  "source": VER_INFO["source"], "pending": pending,
+                 "name": VER_INFO.get("name") or "", "notes": VER_INFO.get("notes") or "",
+                 "size": VER_INFO.get("size") or 0, "asset": VER_INFO.get("asset") or "",
+                 "published": VER_INFO.get("published") or "",
                  "restart_error": RESTART_STATE["error"]}, ensure_ascii=False))
             return
+        if u.path == "/api/side":
+            on = q.get("on", [None])[0]
+            if on is not None:
+                SIDE_STATE["on"] = str(on) in ("1", "true", "yes", "on")
+            try:
+                want = int(float(q.get("px", [SIDE_STATE.get("want_px") or 0])[0]))
+            except Exception:
+                want = int(SIDE_STATE.get("want_px") or 0)
+            res = side_apply(bool(SIDE_STATE.get("on")), want)
+            res["on"] = bool(SIDE_STATE.get("on"))
+            return self._send(200, json.dumps(res, ensure_ascii=False))
+        if u.path == "/api/ui_state":
+            if q.get("sync", ["0"])[0] in ("1", "true", "yes", "on"):
+                if SIDE_STATE.get("on") or SIDE_STATE.get("want_px") or SIDE_STATE.get("extra_px"):
+                    side_apply(bool(SIDE_STATE.get("on")), int(SIDE_STATE.get("want_px") or 0))
+            z = q.get("zoom", [None])[0]
+            if z is not None:
+                try:
+                    nz = max(60, min(200, int(round(float(z)))))
+                    if nz != int(SIDE_STATE.get("zoom") or 100):
+                        SIDE_STATE["zoom"] = nz
+                        ui_zoom_save(nz)
+                except Exception:
+                    pass
+            lg = q.get("lang", [None])[0]
+            if lg in ("zh", "en"):
+                SIDE_STATE["lang"] = lg
+            first_run = not os.path.exists(os.path.join(HERE, FIRST_RUN_FILE))
+            return self._send(200, json.dumps(
+                {"ok": True, "on": bool(SIDE_STATE.get("on")),
+                 "zoom": int(SIDE_STATE.get("zoom") or 100),
+                 "lang": SIDE_STATE.get("lang") or "zh",
+                 "extra_px": int(SIDE_STATE.get("extra_px") or 0),
+                 "maximized": bool(SIDE_STATE.get("maximized")),
+                 "first": bool(first_run)}, ensure_ascii=False))
+        if u.path == "/api/planet_state":
+            try:
+                force = q.get("force", ["0"])[0] in ("1", "true", "yes", "on")
+                return self._send(200, json.dumps(planet_state_payload(force=force), ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "error": str(exc)[:120]}, ensure_ascii=False))
+        if u.path == "/api/query_options":
+            try:
+                return self._send(200, json.dumps(query_options_payload(), ensure_ascii=False))
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "error": str(exc)[:120]}, ensure_ascii=False))
+        if u.path == "/api/planet_query":
+            return self._send(200, json.dumps(dict(QUERY), ensure_ascii=False))
         if u.path == "/api/planets":
             counts = STATS.get() if STATS else {}
             live = STATS.factions() if STATS else {}
@@ -3740,17 +5877,22 @@ class Handler(BaseHTTPRequestHandler):
             nosession = q.get("nosession", ["1"])[0] != "0"
             public_only = q.get("public", ["1"])[0] != "0"
             hidefull = q.get("hidefull", ["0"])[0] == "1"
+            hidefail = q.get("hidefail", ["1"])[0] != "0"
             target = int(q.get("target", ["50"])[0] or 50)
             fronts = [x for x in q.get("fronts", [""])[0].split(",") if x]
             regions = [x for x in q.get("regions", [""])[0].split(",") if x]
             plats = [x for x in q.get("plats", [""])[0].split(",") if x]
             oses = [x for x in q.get("plat", [""])[0].split(",") if x in ("steam", "psn", "xbox")]
             plist = [x for x in planets.split(",") if x.strip().isdigit()] if planets else None
+            if SWITCHING or SCAN_CANCEL.is_set():
+                return self._send(200, json.dumps(
+                    {"ok": False, "canceled": True, "error": "正在启动游戏，已暂停扫描"},
+                    ensure_ascii=False))
             res = STEAM.search(planets=plist, fronts=fronts, regions=regions, plats=plats,
                                diffs=diffs,
                                hide_nosession=nosession, hide_full=hidefull,
                                public_only=public_only, platforms=oses or None)
-            if res.get("ok") and FAILS:
+            if res.get("ok") and FAILS and hidefail:
                 res["rooms"] = [r for r in res["rooms"] if not FAILS.failed(r["lobby"])]
                 res["count"] = len(res["rooms"])
             return self._send(200, json.dumps(res, ensure_ascii=False))
@@ -3789,6 +5931,8 @@ class Handler(BaseHTTPRequestHandler):
                  "planets": len(WAR.planets) if WAR else 0,
                  "err": (WAR.err if WAR else "no WAR")}, ensure_ascii=False))
         if u.path == "/api/self":
+            if SWITCHING:
+                return self._send(200, json.dumps({"v": VERSION}, ensure_ascii=False))
             d = STEAM.self_lobby()
             d["v"] = VERSION
             return self._send(200, json.dumps(d, ensure_ascii=False))
@@ -3830,8 +5974,25 @@ class Handler(BaseHTTPRequestHandler):
                 {"ok": ok, "error": why, "cmd": cmd, "args": attach_args(),
                  "on": bool(cmd) and steam_launch_get() == cmd},
                 ensure_ascii=False))
+        if u.path == "/api/autoquit":
+            on = q.get("on", [None])[0]
+            if on is not None:
+                autoquit_set(str(on) in ("1", "true", "yes", "on"))
+            return self._send(200, json.dumps(
+                {"ok": True, "autoquit": autoquit_get()}, ensure_ascii=False))
+        if u.path == "/api/memopt":
+            auto = q.get("auto", [None])[0]
+            if auto is not None:
+                memopt_auto_set(str(auto) in ("1", "true", "yes", "on"))
+            return self._send(200, json.dumps(memopt_snapshot(), ensure_ascii=False))
+        if u.path == "/api/launch_status":
+            return self._send(200, json.dumps(launch_status(), ensure_ascii=False))
+        if u.path == "/api/launch_cancel":
+            return self._send(200, json.dumps(cancel_launch(), ensure_ascii=False))
         if u.path == "/api/preset":
             return self._send(200, json.dumps(preset_load(), ensure_ascii=False))
+        if u.path == "/api/presets":
+            return self._send(200, json.dumps(presets_info(), ensure_ascii=False))
         if u.path == "/api/upgrade":
             ok, detail = upgrade_download()
             if not ok:
@@ -3856,7 +6017,7 @@ class Handler(BaseHTTPRequestHandler):
 
 PRESET_FILE = "preset.json"
 UPGRADE_PAGE = "https://ayakamods.com/mods/hd2lobbybrowser.6133/"
-UPGRADE_FAIL = ("下载失败 请到B站：https://space.bilibili.com/38739761?spm_id_from=333.788.0.0"
+UPGRADE_FAIL = ("下载失败 请到B站：https://space.bilibili.com/38739761"
                 "  或 A网：https://ayakamods.com/mods/hd2lobbybrowser.6133/下载最新版"
                 "  或 https://github.com/QLongYan/HD2LobbyBrowser/releases")
 UPGRADE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -3936,6 +6097,345 @@ def preset_save(data):
         return False
 
 
+# ---------------------------------------------------------------- 多预设库（最多 9 个）
+PRESETS_FILE = "presets.json"
+PRESET_MAX = 9
+
+
+def presets_load():
+    """{"active": "名字", "items": [{"name": ..., "data": {...}}, ...]}。
+    老用户只有 preset.json 时，自动把它收成一套「默认」。"""
+    path = os.path.join(HERE, PRESETS_FILE)
+    d = None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+    except Exception:
+        d = None
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
+        items = []
+        old = preset_load()
+        if old:
+            items.append({"name": "默认", "data": old})
+        d = {"active": "默认" if items else "", "items": items}
+        presets_save(d)
+    return d
+
+
+def presets_save(d):
+    try:
+        path = os.path.join(HERE, PRESETS_FILE)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def presets_info(d=None):
+    d = d if d is not None else presets_load()
+    return {"ok": True, "active": d.get("active") or "",
+            "items": [it.get("name") for it in (d.get("items") or []) if isinstance(it, dict)]}
+
+
+PLANET_STATE_TTL = 600          # 侧栏星球状态缓存 10 分钟（星球信息变化很慢，减少接口调用）
+PLANET_STATE_CACHE = {"at": 0.0, "data": None}
+# 这些 DSS 效果是战役层面（解放进度），不算星球「行动变量」，只在 DSS 卡片里列
+DSS_CAMPAIGN_FX = {"1214", "1238"}
+
+
+def _fx_item(eid):
+    info = PLANET_EFFECTS.get(str(eid))
+    if not info:
+        return None
+    return {"zh": info.get("zh") or info.get("en") or "", "en": info.get("en") or "",
+            "desc": info.get("desc") or "", "desc_zh": info.get("desc_zh") or "",
+            "kind": info.get("kind") or ""}
+
+
+def _hazard_item(name):
+    info = PLANET_HAZARDS.get(name)
+    if not info:
+        return None
+    return {"zh": info.get("zh") or name, "en": name,
+            "desc": info.get("desc") or "", "desc_zh": info.get("desc_zh") or "",
+            "kind": "hazard"}
+
+
+def _weather_item(key):
+    """天气效果（极暑 / 极寒 / 暴雨…）：中文名与说明复用 hazards 表（Intense Heat 已按游戏内叫「极暑」）。"""
+    name = WEATHER_HAZARD.get(str(key))
+    if not name:
+        return None
+    return _hazard_item(name)
+
+
+def planet_state_payload(force=False):
+    """侧栏「星球状态」：三线各取人数前 4（共最多 12 颗），列出增益 / 额外战备 / 行动变量 / 变种；
+    同一战线、同一星区且效果完全相同的星球合并成一条（加说明）。
+    结果缓存 10 分钟（force=True 时强制重算）；侧栏只在打开、每 10 分钟、手动点刷新时取。"""
+    global WAR
+    now = time.time()
+    if force:                                  # 手动刷新：顺手后台更新一次行动变量名称目录
+        threading.Thread(target=refresh_effect_catalog, kwargs={"force": True}, daemon=True).start()
+    if not force and PLANET_STATE_CACHE["data"] is not None \
+            and now - PLANET_STATE_CACHE["at"] < PLANET_STATE_TTL:
+        return PLANET_STATE_CACHE["data"]
+    counts = STATS.get(force=force) if STATS else {}
+    facs = STATS.factions() if STATS else {}
+    hz = STATS.hazard_map() if (STATS and hasattr(STATS, "hazard_map")) else {}
+    if WAR is None:                            # 直接跑 core.main 时没有入口初始化 WAR
+        try:
+            WAR = WarEffects()
+        except Exception:
+            pass
+    if WAR and (force or not WAR.all_effects()):   # 刚启动还没拉到 / 手动强制刷新 → 现拉一次
+        try:
+            WAR.refresh()
+        except Exception:
+            pass
+    fx = WAR.all_effects() if WAR else {}
+    stations = WAR.dss_list() if WAR else []
+    out_fronts = []
+    for key in ("Terminids", "Automatons", "Illuminate"):
+        ps = [i for i in counts if facs.get(i) == key]
+        ps.sort(key=lambda i: (-(counts.get(i) or 0), i))
+        top = ps[:4]
+        groups = []
+        index = {}
+        for i in top:
+            effs = sorted(fx.get(i) or [])
+            buffs, augs, mods, seen = [], [], [], set()
+            for eid in effs:
+                item = _fx_item(eid)
+                if not item:
+                    continue
+                sig1 = (item["kind"], item["zh"], item["desc_zh"])
+                if sig1 in seen:                # (Enemies)/(非 Enemies) 成对出现，按中文名去重
+                    continue
+                seen.add(sig1)
+                if item["kind"] == "aug":
+                    augs.append(item)
+                elif item["kind"] == "buff":
+                    buffs.append(item)
+                elif item["kind"] in ("mod", "dss"):
+                    mods.append(item)
+            for hn in hz.get(i) or []:               # 星球环境效果（酸雨风暴 / 地震…）
+                item = _hazard_item(hn)
+                if item:
+                    mods.append(item)
+            for wk in PLANET_WEATHER.get(str(i)) or []:   # 天气效果（极暑 / 极寒 / 暴雨…；官方行星接口不给，社区表补）
+                item = _weather_item(wk)
+                if item and not any(x["zh"] == item["zh"] for x in mods):
+                    mods.append(item)
+            variants = []
+            for vk in (WAR.variants(i) if WAR else []):
+                lab = VAR_LABELS.get(vk)
+                if lab:
+                    variants.append({"zh": lab[0], "en": lab[1] if len(lab) > 1 else lab[0],
+                                     "kind": "variant"})
+            sig = (PLANET_SECTOR.get(i, ""),
+                   tuple(a["zh"] for a in buffs), tuple(a["zh"] for a in augs),
+                   tuple((a["zh"], a["desc_zh"]) for a in mods),
+                   tuple(a["zh"] for a in variants))
+            if sig in index:
+                g = index[sig]
+                g["planets"].append({"i": i, "name": PLANET_NAME.get(i, ""), "zh": PLANETS_ZH.get(i, ""),
+                                     "players": counts.get(i) or 0})
+                g["players"] += counts.get(i) or 0
+            else:
+                g = {"sector": PLANET_SECTOR.get(i, ""), "sector_zh": SECTORS_ZH.get(PLANET_SECTOR.get(i, ""), ""),
+                     "planets": [{"i": i, "name": PLANET_NAME.get(i, ""), "zh": PLANETS_ZH.get(i, ""),
+                                  "players": counts.get(i) or 0}],
+                     "players": counts.get(i) or 0, "buffs": buffs, "augs": augs,
+                     "mods": mods, "variants": variants, "merged": 0}
+                index[sig] = g
+                groups.append(g)
+        for g in groups:
+            g["merged"] = len(g["planets"])
+        out_fronts.append({"key": key, "groups": groups})
+    dss = []
+    for st in stations:
+        d = {"planet": st.get("planet"), "zh": PLANET_NAME.get(st.get("planet"), ""),
+             "name": PLANETS_ZH.get(st.get("planet"), ""), "effects": []}
+        for eid in st.get("effects") or []:
+            item = _fx_item(eid)
+            if item and item["kind"] in ("dss", "buff", "mod"):
+                if not any(x["zh"] == item["zh"] and x["desc_zh"] == item["desc_zh"] for x in d["effects"]):
+                    d["effects"].append(item)
+        dss.append(d)
+    combat = WAR.combat_map() if WAR else {}
+    payload = {"ok": True, "fronts": out_fronts, "dss": dss, "updated": time.time(),
+               "has_war": bool(fx), "combat": {str(k): v for k, v in combat.items()}}
+    PLANET_STATE_CACHE.update({"at": time.time(), "data": payload})
+    return payload
+
+
+# ---------------------------------------------------------------- 侧栏「查询」：按条件反查星球
+QUERY = {"running": False, "phase": "idle", "scanned": 0, "total": 0, "started": 0,
+         "finished": 0, "error": "", "params": {}, "results": []}
+
+
+def query_options_payload():
+    """查询模块可选项：战线 / 任务 / 变种 / 难度。"""
+    missions = {}
+    for h, zh in MISSION_HASH.items():
+        if zh:
+            missions[zh] = MISSION_HASH_EN.get(h) or zh
+    return {
+        "ok": True,
+        "fronts": [{"k": "Terminids", "zh": "虫族", "en": "Terminids"},
+                   {"k": "Automatons", "zh": "机器人", "en": "Automatons"},
+                   {"k": "Illuminate", "zh": "光能族", "en": "Illuminate"}],
+        "missions": [{"zh": zh, "en": en} for zh, en in sorted(missions.items())],
+        "variants": [{"k": k, "zh": v[0], "en": v[1] if len(v) > 1 else v[0]}
+                     for k, v in VAR_LABELS.items()],
+        "diffs": [{"k": i, "zh": DIFF_CN.get(i, str(i)), "en": DIFF_EN.get(i, str(i))}
+                  for i in range(1, 11)],
+        "steam": bool(STEAM and STEAM.ok),
+    }
+
+
+def start_planet_query(params):
+    QUERY.update({"running": True, "phase": "wait", "scanned": 0, "total": 0,
+                  "started": time.time(), "finished": 0, "error": "",
+                  "params": params, "results": []})
+
+    def run():
+        try:
+            if STEAM is None:
+                QUERY.update({"running": False, "phase": "idle", "error": "no_steam", "results": []})
+                return
+            STEAM.query_planets(params.get("fronts") or [], params.get("missions") or [],
+                                params.get("variants") or [], params.get("diffs") or [], QUERY)
+        except Exception:
+            QUERY.update({"running": False, "phase": "idle", "error": "fail", "results": []})
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+# 侧栏（独立窗口）状态：由 app 入口的侧栏同步线程消费
+UI_ZOOM_FILE = "ui_zoom.txt"          # 记住界面缩放（不随预设更改，升级不覆盖）
+
+
+def ui_zoom_load():
+    try:
+        with open(os.path.join(HERE, UI_ZOOM_FILE), "r", encoding="utf-8") as fh:
+            v = int(round(float((fh.read() or "").strip())))
+        return max(60, min(200, v))
+    except Exception:
+        return 100
+
+
+def ui_zoom_save(v):
+    try:
+        with open(os.path.join(HERE, UI_ZOOM_FILE), "w", encoding="utf-8") as fh:
+            fh.write(str(int(v)))
+    except Exception:
+        pass
+
+
+SIDE_STATE = {"on": False, "zoom": ui_zoom_load(), "lang": "zh",
+              "want_px": 0, "extra_px": 0, "shift_px": 0, "maximized": False}
+APP_TITLE = "HD2 大厅搜索器"
+
+
+def _main_hwnd():
+    """找本软件主窗口（可见 + 标题匹配 + 面积最大）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, lp):
+            n = u.GetWindowTextLengthW(h)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                u.GetWindowTextW(h, buf, n + 1)
+                if buf.value == APP_TITLE and u.IsWindowVisible(h):
+                    r = wintypes.RECT()
+                    u.GetWindowRect(h, ctypes.byref(r))
+                    found.append(((r.right - r.left) * (r.bottom - r.top), h))
+            return True
+
+        u.EnumWindows(cb, 0)
+        found.sort(reverse=True)
+        return found[0][1] if found else 0
+    except Exception:
+        return 0
+
+
+def side_apply(on, want_px):
+    """单窗口侧栏：展开时把主窗口向右加宽 want_px 物理像素（右侧放不下就部分加宽，
+    剩余交给页面等比缩放主体）；最大化时不动窗口，由页面按比例缩小；收起时缩回加宽部分。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        hwnd = _main_hwnd()
+        cur_extra = int(SIDE_STATE.get("extra_px") or 0)
+        if not hwnd:
+            return {"ok": False, "extra_px": cur_extra, "maximized": False}
+        if u.IsZoomed(hwnd):
+            SIDE_STATE["maximized"] = True
+            # 最大化时不改窗口；extra_px 保留（还原时窗口会恢复加宽后的宽度，之后 sync 再缩回）
+            SIDE_STATE["want_px"] = max(0, int(want_px)) if on else 0
+            return {"ok": True, "extra_px": int(SIDE_STATE.get("extra_px") or 0), "maximized": True}
+        SIDE_STATE["maximized"] = False
+        r = wintypes.RECT()
+        u.GetWindowRect(hwnd, ctypes.byref(r))
+        wa = wintypes.RECT()
+        try:
+            u.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)
+        except Exception:
+            wa.left, wa.top, wa.right, wa.bottom = 0, 0, 1920, 1080
+        cur_w, cur_h = r.right - r.left, r.bottom - r.top
+        cur_shift = int(SIDE_STATE.get("shift_px") or 0)
+        if not on:
+            new_w = max(640, cur_w - cur_extra)
+            new_x = int(r.left + cur_shift)
+            if new_x + new_w > wa.right:
+                new_x = max(int(wa.left), int(wa.right - new_w))
+            if cur_extra or cur_shift:
+                u.SetWindowPos(hwnd, 0, new_x, int(r.top), int(new_w), int(cur_h), 0x0004 | 0x0010)
+            SIDE_STATE["extra_px"] = 0
+            SIDE_STATE["shift_px"] = 0
+            SIDE_STATE["want_px"] = 0
+            return {"ok": True, "extra_px": 0, "maximized": False}
+        want = max(0, int(want_px))
+        SIDE_STATE["want_px"] = want
+        total_delta = want - cur_extra
+        new_x = int(r.left)
+        if total_delta > 0:
+            room = max(0, int(wa.right - r.right))
+            need = total_delta
+            if room < need:                       # 右侧不够：先把窗口往左挪一点腾位置
+                can_shift = max(0, int(r.left - wa.left))
+                sh = min(need - room, can_shift)
+                new_x = int(r.left - sh)
+                cur_shift += sh
+                room += sh
+            d = min(need, room)
+            if d or new_x != int(r.left):
+                u.SetWindowPos(hwnd, 0, new_x, int(r.top), int(cur_w + d), int(cur_h), 0x0004 | 0x0010)
+            cur_extra += d
+        elif total_delta < 0:
+            d = max(total_delta, -(cur_w - 640))
+            if d:
+                u.SetWindowPos(hwnd, 0, int(r.left), int(r.top), int(cur_w + d), int(cur_h), 0x0004 | 0x0010)
+            cur_extra += d
+        SIDE_STATE["extra_px"] = int(cur_extra)
+        SIDE_STATE["shift_px"] = int(cur_shift)
+        return {"ok": True, "extra_px": int(cur_extra), "maximized": False}
+    except Exception:
+        return {"ok": False, "extra_px": int(SIDE_STATE.get("extra_px") or 0),
+                "maximized": bool(SIDE_STATE.get("maximized"))}
+
+
 def _fetch(url, referer=None, timeout=25):
     headers = {"User-Agent": UPGRADE_UA, "Accept": "*/*",
                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
@@ -3953,8 +6453,9 @@ def direct_update_url():
 
 PKG_EXT = (".exe", ".json", ".txt", ".md")
 # 这些是用户自己的东西，更新包一律不覆盖
-PKG_DENY = {"preset.json", "update_url.txt", "hotkey.log", "follows.json",
-            "startup_error.log", "join_fail.log", "mission_names_custom.json"}
+PKG_DENY = {"preset.json", "presets.json", "ui_zoom.txt", "update_url.txt", "hotkey.log", "follows.json",
+            "startup_error.log", "join_fail.log", "mission_names_custom.json",
+            "autoquit.txt", "attach_args.txt", "memopt_auto.txt", "effect_catalog_cache.json"}
 
 
 def pe_ok(blob):
@@ -4099,9 +6600,11 @@ def upgrade_download():
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 BS = chr(92)
 ATTACH_FILE = "attach_game.txt"          # 旧版守护进程的开关，仅用于清理
 ATTACH_ARGS_FILE = "attach_args.txt"     # 附加启动参数
+AUTOQUIT_FILE = "autoquit.txt"           # 「随游戏关闭而自动关闭软件」开关（1=开）
 FOLLOW_FILE = "follows.json"             # 关注的房主 SteamID
 FIRST_RUN_FILE = "firstrun.txt"          # 首次启动提示
 LAUNCH_OPT_KEY = "LaunchOptions"
@@ -4147,6 +6650,359 @@ def game_running():
 
 def steam_running():
     return b"steam.exe" in _proc_names()
+
+
+def autoquit_get():
+    """「随游戏关闭而自动关闭软件」开关（默认开启；只有明确存了 0 才算关）。"""
+    try:
+        with open(os.path.join(HERE, AUTOQUIT_FILE), "r", encoding="utf-8") as fh:
+            v = (fh.read() or "").strip()
+        return v != "0"
+    except Exception:
+        return True
+
+
+def autoquit_set(on):
+    try:
+        with open(os.path.join(HERE, AUTOQUIT_FILE), "w", encoding="utf-8") as fh:
+            fh.write("1" if on else "0")
+        return True
+    except Exception:
+        return False
+
+
+# =====================================================================
+# 启动游戏 / 内存优化（V37 修订 12：退出式启动）
+# 根因（Steam console_log / content_log 实证）：
+#   同进程把 AppID 从 553850 切到 480 后，Steam 仍把该 PID 记作 553850 的
+#   “上一游戏进程”（content_log 仍 App Running）；rungameid 会卡在
+#   WaitingPrevProcess 约 5 秒后报 AppError_16（游戏正在运行）。
+#   → 只有主程序进程退出，Steam 才会真正放掉 553850；同时不再初始化 480，
+#     避免把 Spacewar 写进 Steam 的“最近游玩/库”记录。
+# 流程：
+#   点击启动 →（可选）内存优化 → 暂停扫描 → 弹窗停留 1.5s（可点 ✕ 取消）
+#   → 起轻量中继 launch_helper.py → 主程序退出
+#   → 中继等主程序退出 + 等 Steam 的 553850 Running 清零 → steam://rungameid/553850
+#   → 等 helldivers2.exe 出现 → 再等 5 秒 → 重开搜索器（启动时自动刷新大厅）
+# =====================================================================
+MEMOPT_AUTO_FILE = "memopt_auto.txt"   # 「启动游戏前自动优化内存」开关（1=开）
+LAUNCH_PRE_EXIT_SEC = 1.5              # 弹窗停留时间：期间点 ✕ 可取消，不退出
+LAUNCH_EXIT_DELAY = 0.45               # 中继进程起来后再退出，给 HTTP 响应留时间
+
+# 手动「立即优化」的状态（/api/memopt 轮询）
+MEMOPT_STATE = {"running": False, "phase": "idle", "delta": 0, "error": "", "done": False}
+MEMOPT_LOCK = threading.Lock()
+
+# 启动流程状态（/api/launch_status 轮询；主程序退出后此状态自然消失）
+LAUNCH = {"active": False, "stage": "idle", "pct": 0, "memopt": False, "memopt_state": "",
+          "memopt_phase": "", "memopt_delta": 0, "error": "", "started": 0.0, "finished": 0.0}
+LAUNCH_LOCK = threading.Lock()
+LAUNCH_CANCEL = threading.Event()
+LAUNCH_WATCH = {"trigger": "", "spawned": False, "pid": 0}   # 启动时预启动的等待型中继（必须在 SteamAPI 初始化之前出生）
+
+
+def memopt_auto_get():
+    try:
+        with open(os.path.join(HERE, MEMOPT_AUTO_FILE), "r", encoding="utf-8") as fh:
+            return (fh.read() or "").strip() == "1"
+    except Exception:
+        return False
+
+
+def memopt_auto_set(on):
+    try:
+        with open(os.path.join(HERE, MEMOPT_AUTO_FILE), "w", encoding="utf-8") as fh:
+            fh.write("1" if on else "0")
+        return True
+    except Exception:
+        return False
+
+
+def memopt_snapshot():
+    with MEMOPT_LOCK:
+        d = dict(MEMOPT_STATE)
+    d.update({"ok": True, "auto": memopt_auto_get(), "admin": MEMOPT.is_admin()})
+    return d
+
+
+def start_memopt_run():
+    """手动「立即优化」：后台线程执行；已在进行中返回 False。"""
+    with MEMOPT_LOCK:
+        if MEMOPT_STATE["running"]:
+            return False
+        MEMOPT_STATE.update(running=True, phase="start", delta=0, error="", done=False)
+
+    def run():
+        def cb(ph):
+            if ph in ("work", "elevate"):
+                with MEMOPT_LOCK:
+                    MEMOPT_STATE["phase"] = ph
+        res = MEMOPT.run_memory_optimize(progress=cb)
+        with MEMOPT_LOCK:
+            MEMOPT_STATE["running"] = False
+            MEMOPT_STATE["done"] = True
+            if res.get("ok"):
+                MEMOPT_STATE.update(phase="done", delta=int(res.get("delta") or 0), error="")
+            else:
+                MEMOPT_STATE.update(phase="failed", delta=0, error=res.get("error") or "failed")
+
+    threading.Thread(target=run, name="MemOpt", daemon=True).start()
+    return True
+
+
+def _launch_update(**kw):
+    with LAUNCH_LOCK:
+        LAUNCH.update(kw)
+
+
+def launch_status():
+    with LAUNCH_LOCK:
+        d = dict(LAUNCH)
+    d["elapsed"] = round(time.time() - d["started"], 1) if (d.get("active") and d.get("started")) else 0
+    return d
+
+
+def cancel_launch():
+    """弹窗右上角 ✕ / /api/launch_cancel：仅在中继进程启动前有效（之后主程序退出，无法再取消）。"""
+    LAUNCH_CANCEL.set()
+    return {"ok": True}
+
+
+def _launch_finish(stage, error="", pct=None):
+    kw = {"active": False, "stage": stage, "error": error or "", "finished": time.time()}
+    if pct is not None:
+        kw["pct"] = pct
+    _launch_update(**kw)
+
+
+def spawn_launch_watcher():
+    """在创建 SteamLobbies（SteamAPI_Init）【之前】调用：预启动一个等待型中继进程。
+    关键原因（实测）：Steam 会把 SteamAPI 初始化之后出生的子进程算进游戏进程树，
+    只要还有子进程活着，553850 的 Running 就一直是 1、rungameid 会报“游戏正在运行”。
+    预启动的中继在 SteamAPI 初始化之前就存在，不会被 Steam 跟踪；主程序退出后
+    它继续等待触发文件并完成启动。主程序正常退出（没点启动）时它会自行退出。"""
+    pid = os.getpid()
+    trig = os.path.join(tempfile.gettempdir(), "hd2lb_launch_%d.trg" % pid)
+    try:
+        if os.path.exists(trig):
+            os.remove(trig)
+    except Exception:
+        pass
+    try:
+        if getattr(sys, "frozen", False):
+            exe = os.path.abspath(sys.executable)
+            cmd, cwd = [exe, launch_helper.FLAG_WATCH, str(pid), trig], os.path.dirname(exe)
+        else:
+            app_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hd2lobby_app.py")
+            cmd, cwd = [sys.executable, app_py, launch_helper.FLAG_WATCH, str(pid), trig], os.path.dirname(app_py)
+        env = os.environ.copy()
+        for k in list(env.keys()):
+            if k.startswith("_PYI_"):
+                env.pop(k, None)
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        proc = subprocess.Popen(cmd, cwd=cwd, close_fds=True, creationflags=DETACHED | NEW_GROUP,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=env)
+        LAUNCH_WATCH.update(trigger=trig, spawned=True, pid=int(proc.pid or 0))
+    except Exception:
+        LAUNCH_WATCH.update(trigger=trig, spawned=False, pid=0)
+    return dict(LAUNCH_WATCH)
+
+
+def _watch_pid_alive(pid):
+    """预启动的中继进程是否还活着（退出码未结束）。"""
+    if not pid:
+        return False
+    try:
+        k = C.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+        k.OpenProcess.restype = W.HANDLE
+        k.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]
+        k.WaitForSingleObject.restype = W.DWORD
+        k.CloseHandle.argtypes = [W.HANDLE]
+        k.CloseHandle.restype = W.BOOL
+        h = k.OpenProcess(0x00100000, False, int(pid))   # SYNCHRONIZE
+        if not h:
+            return False
+        try:
+            return k.WaitForSingleObject(h, 0) == 0x102   # WAIT_TIMEOUT = 还活着
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def _trigger_launch_watcher():
+    """写触发文件（预启动的中继看到后开始执行）；写不了或中继已不在就抛异常由调用方报错，绝不贸然退出。"""
+    trig = LAUNCH_WATCH.get("trigger") or ""
+    if not LAUNCH_WATCH.get("spawned") or not trig:
+        raise RuntimeError("launch watcher not ready")
+    if not _watch_pid_alive(LAUNCH_WATCH.get("pid") or 0):
+        raise RuntimeError("launch watcher not alive")
+    with open(trig, "w", encoding="utf-8") as fh:
+        fh.write("1")
+
+
+def start_launch_game():
+    """点击「启动游戏」：前置检查 + 起工作线程，立即返回；进度用 /api/launch_status 轮询。"""
+    with LAUNCH_LOCK:
+        if LAUNCH["active"]:
+            return {"ok": False, "error": "busy"}
+        if game_running():
+            return {"ok": False, "error": "running"}
+        if STEAM is None or not STEAM.ok:
+            return {"ok": False, "error": "steam"}
+        if not LAUNCH_WATCH.get("spawned") or not _watch_pid_alive(LAUNCH_WATCH.get("pid") or 0):
+            return {"ok": False, "error": "spawn"}
+        auto = memopt_auto_get()
+        LAUNCH.update({"active": True, "stage": "prep", "pct": 2,
+                       "memopt": bool(auto),
+                       "memopt_state": "pending" if auto else "",
+                       "memopt_phase": "", "memopt_delta": 0, "error": "",
+                       "started": time.time(), "finished": 0.0})
+    LAUNCH_CANCEL.clear()
+    threading.Thread(target=_launch_worker, args=(bool(auto),), name="LaunchGame", daemon=True).start()
+    return {"ok": True, "memopt": bool(auto)}
+
+
+def _launch_worker(auto_memopt):
+    """流程：可选内存优化 → 可取消的 1.5 秒窗口 → 起中继 → 主程序退出（os._exit）。
+    注意：不再调用 SteamAPI 切换 AppID、不再在进程内调用 rungameid。"""
+    try:
+        # 扫描中点击启动：立刻暂停当前扫描（/api/lobbies 也会因 SCAN_CANCEL 返回 canceled）
+        SCAN_CANCEL.set()
+        ENRICH["gen"] = ENRICH.get("gen", 0) + 1
+        # 1) 可选的自动内存优化（失败/取消授权不阻断启动，和 PCL 的容错一致）
+        if auto_memopt:
+            _launch_update(stage="memopt", pct=4, memopt_state="running", memopt_phase="start")
+            def cb(ph):
+                _launch_update(memopt_phase=ph)
+            res = MEMOPT.run_memory_optimize(progress=cb)
+            if res.get("ok"):
+                _launch_update(memopt_state="done", memopt_phase="done",
+                               memopt_delta=int(res.get("delta") or 0))
+            else:
+                _launch_update(memopt_state="failed", memopt_phase="failed", memopt_delta=0)
+            if LAUNCH_CANCEL.is_set():
+                SCAN_CANCEL.clear()
+                _launch_finish("canceled", pct=0)
+                return
+            _launch_update(pct=20)
+        # 2) 正常尺寸弹窗停留 1.5 秒：期间点右上角 ✕ 仍可取消，不退出、不拉起
+        _launch_update(stage="restarting", pct=30)
+        deadline = time.time() + LAUNCH_PRE_EXIT_SEC
+        while time.time() < deadline:
+            if LAUNCH_CANCEL.is_set():
+                SCAN_CANCEL.clear()
+                _launch_finish("canceled", pct=0)
+                return
+            time.sleep(0.05)
+        # 3) 起中继进程（不加载 SteamAPI，主程序退出后它继续干活）
+        try:
+            _trigger_launch_watcher()
+        except Exception:
+            SCAN_CANCEL.clear()
+            _launch_finish("failed", "spawn", pct=30)
+            return
+        _launch_update(stage="exiting", pct=100)
+        time.sleep(LAUNCH_EXIT_DELAY)
+        os._exit(0)                       # 主程序退出 → Steam 才会真正放掉 553850
+    except Exception:
+        try:
+            SCAN_CANCEL.clear()
+            _launch_finish("failed", "spawn", pct=0)
+        except Exception:
+            pass
+
+
+def _game_pid():
+    """helldivers2.exe 的进程号；没找到返回 0。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PE32(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_char * 260)]
+        k = ctypes.windll.kernel32
+        snap = k.CreateToolhelp32Snapshot(0x00000002, 0)
+        if snap and snap != -1:
+            e = PE32()
+            e.dwSize = ctypes.sizeof(PE32)
+            try:
+                ok = k.Process32First(snap, ctypes.byref(e))
+                while ok:
+                    if bytes(e.szExeFile).lower() == b"helldivers2.exe":
+                        return int(e.th32ProcessID)
+                    ok = k.Process32Next(snap, ctypes.byref(e))
+            finally:
+                k.CloseHandle(snap)
+    except Exception:
+        pass
+    return 0
+
+
+def attach_quit_loop():
+    """「随游戏关闭而自动关闭软件」开着时：游戏进程退出 → 本软件退出。
+
+    性能：不再每 2 秒扫一遍进程表。先用一次快照拿到 helldivers2.exe 的 PID 并 OpenProcess，
+    之后只用 WaitForSingleObject(句柄, 1 秒) 挂着等（内核等待，约 0 占用），进程结束立刻返回；
+    还没找到游戏时每 5 秒找一次，找到后再挂等待。开关关了就把句柄放掉、每 2 秒看一眼开关。
+    """
+    import ctypes
+    SYNCHRONIZE = 0x00100000
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    WAIT_OBJECT_0 = 0
+    WAIT_TIMEOUT = 0x102
+    k = None
+    try:
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k.WaitForSingleObject.restype = ctypes.c_uint32
+        k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+    except Exception:
+        return
+    waiting = False                      # 是否已经挂上某个游戏进程的句柄
+    since = 0.0
+    while True:
+        try:
+            on = autoquit_get()
+            if not on:
+                waiting = False
+                time.sleep(1.0)
+                continue
+            if not waiting:
+                pid = _game_pid()
+                if not pid:
+                    time.sleep(5.0)      # 游戏还没开：5 秒找一次，开销可忽略
+                    continue
+                h = k.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+                if not h:
+                    time.sleep(5.0)
+                    continue
+                since = time.time()
+                # 挂等待：每次最多等 1 秒，期间可以感知开关关闭
+                while True:
+                    r = k.WaitForSingleObject(h, 1000)
+                    if r == WAIT_OBJECT_0:
+                        k.CloseHandle(h)
+                        os._exit(0)          # 游戏进程已退出 → 本软件退出
+                    if r != WAIT_TIMEOUT:
+                        break
+                    if not autoquit_get():
+                        break
+                    if time.time() - since > 12 * 3600:   # 保险：最长挂 12 小时重找一次
+                        break
+                k.CloseHandle(h)
+        except Exception:
+            time.sleep(2.0)
 
 
 def launch_command():
@@ -4443,6 +7299,7 @@ def main():
         say("!! " + STEAM.err)
     port = pick_port()
     threading.Thread(target=check_update, daemon=True).start()
+    warm_effect_catalog()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = "http://127.0.0.1:%d/" % port
     say("URL: " + url)
